@@ -704,6 +704,14 @@
     const result = await action(event.currentTarget, () => continuousSync.syncOnce(), "云端数据已安全同步、备份并验证写回。", {
       processingText: "正在同步：上传本地修改、拉取云端更新并写入本地。",
     });
+    if (result?.skipped) {
+      previewResult.textContent = "";
+      await refreshStatus().catch(() => {});
+      setStatus(result.skipped === "signed-out"
+        ? "未同步：本机尚未登录 DeepStudy 账号，请先登录。"
+        : "未同步：本机还没有完成首次同步，请先在下方预览并确认首次同步。", true);
+      return;
+    }
     if (result) {
       previewResult.textContent = `同步完成：上传 ${result.mutations || 0} 条，拉取核对 ${result.records?.length || 0} 条。`;
       if (result.conflictCount || result.pendingCount) {

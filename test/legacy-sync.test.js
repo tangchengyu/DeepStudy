@@ -326,3 +326,38 @@ test("account profile replacement adopts the target account daily date instead o
   assert.equal(daily.date, "2026-07-22");
   assert.deepEqual(daily.tasks, [bob.payload]);
 });
+
+test("pulled soul quotes from another device are placed at the top, newest pulled first", () => {
+  const stores = emptyStores();
+  stores[LEGACY_STORAGE_KEYS.soulQuote] = JSON.stringify([
+    { id: "local-new", text: "本机新句" },
+    { id: "local-old", text: "本机旧句" },
+  ]);
+  const quote = (id, text, revision = 1) => ({
+    entityType: "soul_quote", entityId: id, payload: { id, text }, deleted: false, revision,
+  });
+  const planned = require("../renderer/legacy-sync").planPulledWrites({
+    rawStores: stores,
+    longTasks: [],
+    records: [
+      quote("remote-a", "远端 A"),
+      quote("local-old", "本机旧句（远端修改）", 2),
+      quote("remote-b", "远端 B"),
+    ],
+  });
+
+  assert.deepEqual(JSON.parse(planned.localStores[LEGACY_STORAGE_KEYS.soulQuote]).map((item) => item.id), [
+    "remote-b", "remote-a", "local-new", "local-old",
+  ]);
+});
+
+test("other array stores still append pulled additions", () => {
+  const stores = emptyStores();
+  stores[LEGACY_STORAGE_KEYS.reflection] = JSON.stringify([{ id: "r1", content: "x" }]);
+  const planned = require("../renderer/legacy-sync").planPulledWrites({
+    rawStores: stores,
+    longTasks: [],
+    records: [{ entityType: "reflection", entityId: "r2", payload: { id: "r2", content: "y" }, deleted: false, revision: 1 }],
+  });
+  assert.deepEqual(JSON.parse(planned.localStores[LEGACY_STORAGE_KEYS.reflection]).map((item) => item.id), ["r1", "r2"]);
+});

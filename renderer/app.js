@@ -1328,7 +1328,7 @@ const SoulQuotes = (() => {
       list.append(empty);
       return;
     }
-    quotes.forEach((quote) => {
+    PlannerUtils.orderSoulQuotes(quotes).forEach((quote) => {
       const row = document.createElement("div");
       row.className = "soul-item";
 

@@ -499,9 +499,35 @@
     return result;
   }
 
+  // Quote ids are created as `${Date.now().toString(36)}-${random}`, so the
+  // prefix is the creation time on whichever device wrote the quote.
+  const QUOTE_TIME_MIN = Date.UTC(2020, 0, 1);
+  const QUOTE_TIME_MAX = Date.UTC(2100, 0, 1);
+
+  function soulQuoteCreatedAt(quote) {
+    const created = Number(quote?.createdAt);
+    if (Number.isFinite(created) && created >= QUOTE_TIME_MIN && created < QUOTE_TIME_MAX) return created;
+    const match = /^([0-9a-z]{6,10})-/.exec(typeof quote?.id === "string" ? quote.id : "");
+    if (!match) return 0;
+    const decoded = parseInt(match[1], 36);
+    return decoded >= QUOTE_TIME_MIN && decoded < QUOTE_TIME_MAX ? decoded : 0;
+  }
+
+  // Newest first, identical on every device regardless of how a sync merge
+  // ordered the stored array. Quotes without a creation time keep their
+  // relative stored order after the dated ones.
+  function orderSoulQuotes(quotes) {
+    return (Array.isArray(quotes) ? quotes : [])
+      .map((quote, index) => ({ quote, index, createdAt: soulQuoteCreatedAt(quote) }))
+      .sort((a, b) => (b.createdAt - a.createdAt) || (a.index - b.index))
+      .map((entry) => entry.quote);
+  }
+
   return {
     API_MODEL_PRESETS,
     API_MODEL_PRESET_GROUPS,
+    orderSoulQuotes,
+    soulQuoteCreatedAt,
     buildAuditSegments,
     buildTimelineSegments,
     completePriorityItems,

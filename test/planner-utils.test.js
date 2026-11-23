@@ -391,3 +391,21 @@ test("saved API profiles can force a new profile for the same endpoint", () => {
   assert.equal(updated.profiles[0].apiKey, "key-a");
   assert.equal(updated.profiles[1].apiKey, "key-b");
 });
+
+test("soul quotes are ordered newest first by the creation time encoded in their id", () => {
+  const { orderSoulQuotes, soulQuoteCreatedAt } = require("../renderer/planner-utils");
+  const idAt = (iso, suffix) => `${Date.parse(iso).toString(36)}-${suffix}`;
+  const quotes = [
+    { id: idAt("2026-08-22T03:17:46Z", "aaaaaa"), text: "八月" },
+    { id: "legacy-soul_quote-0", text: "无时间 1" },
+    { id: idAt("2026-11-04T06:25:37Z", "bbbbbb"), text: "十一月四日" },
+    { id: "legacy-soul_quote-1", text: "无时间 2" },
+    { id: idAt("2026-11-20T08:39:44Z", "cccccc"), text: "十一月二十日" },
+  ];
+  assert.equal(soulQuoteCreatedAt(quotes[0]), Date.parse("2026-08-22T03:17:46Z"));
+  assert.equal(soulQuoteCreatedAt(quotes[1]), 0);
+  assert.deepEqual(orderSoulQuotes(quotes).map((quote) => quote.text), [
+    "十一月二十日", "十一月四日", "八月", "无时间 1", "无时间 2",
+  ]);
+  assert.deepEqual(quotes[0].text, "八月", "input is not mutated");
+});

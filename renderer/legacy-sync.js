@@ -19,7 +19,7 @@
     { key: LEGACY_STORAGE_KEYS.timeAudit, entityType: "time_audit" },
     { key: LEGACY_STORAGE_KEYS.distraction, entityType: "distraction" },
     { key: LEGACY_STORAGE_KEYS.reflection, entityType: "reflection" },
-    { key: LEGACY_STORAGE_KEYS.soulQuote, entityType: "soul_quote" },
+    { key: LEGACY_STORAGE_KEYS.soulQuote, entityType: "soul_quote", prependNew: true },
   ]);
 
   class LegacySnapshotError extends Error {
@@ -225,6 +225,7 @@
     const items = Array.isArray(current) ? clone(current) : [];
     const currentRecords = recordsForArray(items, descriptor, "desktop-merge-device");
     const byId = new Map(currentRecords.map((record, index) => [record.entityId, items[index]]));
+    const prependedIds = [];
     for (const record of records) {
       const payloadId = typeof record.payload?.id === "string" ? record.payload.id : record.entityId;
       if (record.deleted) {
@@ -235,8 +236,15 @@
       const replaceExisting = byId.has(record.entityId);
       const existingPayloadIds = new Set([...byId.values()].map((item) => item?.id).filter((id) => typeof id === "string"));
       byId.set(record.entityId, materialize(record, existingPayloadIds, replaceExisting));
+      if (!replaceExisting && descriptor.prependNew) prependedIds.push(record.entityId);
     }
-    return [...byId.values()];
+    if (!prependedIds.length) return [...byId.values()];
+    // Lists shown newest-first (soul quotes) receive remote additions at the
+    // top, as if they had been typed here; the latest pulled record leads.
+    const prepended = new Set(prependedIds);
+    const front = [...new Set(prependedIds.reverse())].filter((id) => byId.has(id)).map((id) => byId.get(id));
+    const rest = [...byId.entries()].filter(([id]) => !prepended.has(id)).map(([, item]) => item);
+    return [...front, ...rest];
   }
 
   function planPulledWrites({ rawStores, longTasks, records, profileReplace = false }) {
