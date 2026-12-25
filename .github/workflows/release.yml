@@ -22,9 +22,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
-            script: npm run pack:win
-            artifact: dist/*.exe*
           - os: macos-latest
             script: npm run pack:mac
             artifact: dist/*.dmg*
@@ -47,6 +44,15 @@ jobs:
 
       - name: Build desktop package
         run: ${{ matrix.script }}
+
+      - name: Verify universal macOS application
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          app="dist/mac-universal/DeepStudy.app"
+          lipo "$app/Contents/MacOS/DeepStudy" -verify_arch arm64 x86_64
+          lipo "$app/Contents/Frameworks/Electron Framework.framework/Electron Framework" -verify_arch arm64 x86_64
+          codesign --verify --deep --strict --verbose=2 "$app"
 
       - name: Upload release asset
         shell: bash

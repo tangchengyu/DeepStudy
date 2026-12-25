@@ -39,6 +39,12 @@ test("Android WebView enables the storage and cookie capabilities required by Tu
   assert.match(androidMainActivity, /setUserAgentString\(webSettings\.getUserAgentString\(\)\)/);
 });
 
+test("macOS releases build one signed universal DMG for Apple silicon and Intel", () => {
+  assert.match(pkg.scripts["pack:mac"], /--mac dmg --universal\b/);
+  assert.deepEqual(pkg.build.mac.target, [{ target: "dmg", arch: ["universal"] }]);
+  assert.notEqual(pkg.build.mac.identity, null);
+});
+
 test("packaging uses the DeepStudy clock icon on macOS and Windows", () => {
   assert.equal(pkg.build.mac.icon, "build/deepstudy.icns");
   assert.equal(pkg.build.win.icon, "build/deepstudy.ico");

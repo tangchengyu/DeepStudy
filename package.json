@@ -10,7 +10,7 @@
     "pack:win": "node scripts/pack.js --win nsis --publish never",
     "pack:linux": "node scripts/pack.js --linux tar.gz --x64",
     "pack:linux:appimage": "node scripts/pack.js --linux AppImage --x64",
-    "pack:mac": "node scripts/pack.js --mac dmg --x64 --publish never",
+    "pack:mac": "node scripts/pack.js --mac dmg --universal --publish never",
     "pack:release:local": "npm run pack:win && npm run pack:linux",
     "pack:dir": "node scripts/pack.js --win --dir",
     "desktop:shortcut": "node scripts/create-desktop-shortcut.js",
@@ -40,11 +40,11 @@
         {
           "target": "dmg",
           "arch": [
-            "x64"
+            "universal"
           ]
         }
       ],
-      "identity": null,
+      "identity": "-",
       "category": "public.app-category.productivity"
     },
     "linux": {
