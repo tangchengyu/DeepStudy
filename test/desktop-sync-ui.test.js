@@ -54,10 +54,11 @@ test("desktop account panel uses Turnstile config before auth and does not close
   assert.doesNotMatch(script, /event\.target === modal[\s\S]*modal\.hidden = true/);
 });
 
-test("desktop account panel explains password rules and reuses one browser verification per launch", () => {
+test("desktop account panel explains password rules and validates credentials before starting account transitions", () => {
   assert.match(html, /id="sync-password-rule"/);
   assert.match(html, /10-128 个字符/);
-  assert.match(html, /每次打开 DeepStudy 只需要完成一次/);
+  const login = script.slice(script.indexOf('byId("sync-sign-in").addEventListener'));
+  assert.match(login, /if .!password.[^\n]+throw[\s\S]+await verifyInBrowser\(\)[\s\S]+const input = authInput\(\)[\s\S]+runAuthTransition.*controller.signIn\(input\)/);
   assert.match(script, /ACCOUNT_TURNSTILE_ACTION\s*=\s*"account-sync"/);
   assert.match(script, /formatSyncError/);
   assert.match(script, /INVALID_PASSWORD/);

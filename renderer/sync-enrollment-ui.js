@@ -212,7 +212,7 @@
     const messages = {
       INVALID_PASSWORD: passwordRuleText("密码"),
       INVALID_RECOVERY_REQUEST: `恢复信息不符合要求：请检查用户名、恢复码和新密码。${passwordRuleText("新密码")}`,
-      INVALID_USERNAME: "用户名格式不正确：请使用 3-30 位字母、数字或下划线。",
+      INVALID_USERNAME: "用户名格式不正确：请使用 3-30 位字母、数字、点或下划线。",
       INVALID_CREDENTIALS: "用户名或密码不正确，请检查后重试。",
       INVALID_RECOVERY_CODE: "恢复码不正确或已经使用过。",
       TURNSTILE_REJECTED: "人机验证已过期或未通过，请重新打开浏览器验证。",
@@ -262,7 +262,7 @@
       return;
     }
     if (turnstileOpen) turnstileOpen.disabled = false;
-    setTurnstileStatus("每次打开 DeepStudy 只需要完成一次浏览器验证；完成后可继续登录、注册或恢复密码。");
+    setTurnstileStatus("点击登录会自动打开浏览器验证，验证通过后自动继续。注册或恢复密码请先验证。");
   }
 
   async function loadGatewayConfig() {
@@ -290,6 +290,11 @@
   }
 
   function scheduleGatewayConfigLoad() {
+    gatewayConfigRequest++;
+    gatewayConfig.turnstileSiteKey = "";
+    rememberTurnstileToken("");
+    turnstileOpen.disabled = true;
+    setTurnstileStatus("正在读取同步服务安全配置…");
     clearTimeout(gatewayConfigTimer);
     gatewayConfigTimer = setTimeout(() => { void loadGatewayConfig(); }, 350);
   }
@@ -594,22 +599,34 @@
   });
   byId("sync-close").addEventListener("click", () => { if (mayCloseRecoveryNotice()) modal.hidden = true; });
   byId("sync-gateway-url").addEventListener("input", scheduleGatewayConfigLoad);
-  turnstileOpen?.addEventListener("click", async (event) => {
+  let verificationPending = false;
+  async function verifyInBrowser() {
+    if (verificationPending) throw new Error("请先完成已打开的浏览器验证。");
+    if (!gatewayConfig.turnstileSiteKey) throw new Error("安全配置尚未就绪，请检查同步地址和网络后重试。");
+    const request = gatewayConfigRequest;
+    verificationPending = true;
     rememberTurnstileToken("");
-    if (!gatewayConfig.turnstileSiteKey) {
-      setTurnstileStatus("同步服务未配置安全验证，无法打开浏览器验证。", true);
-      return;
-    }
-    await action(event.currentTarget, async () => {
-      setTurnstileStatus("已打开浏览器，请在浏览器中完成人机验证。");
+    setTurnstileStatus("请在浏览器中完成人机验证。");
+    try {
       const token = await window.electronAPI.syncTurnstileVerify({
         gatewayUrl: byId("sync-gateway-url").value.trim(),
         action: turnstileAction,
       });
+      if (request !== gatewayConfigRequest || modal.hidden) throw new Error("验证已取消，请重新登录。");
+      if (!token) throw new Error("未收到验证结果，请重试。");
       rememberTurnstileToken(token);
       setTurnstileStatus("人机验证已完成，可以继续操作。");
       return token;
-    }, "浏览器验证完成。");
+    } catch (error) {
+      if (request === gatewayConfigRequest) setTurnstileStatus("验证未完成，请重试。", true);
+      throw error;
+    } finally {
+      verificationPending = false;
+    }
+  }
+
+  turnstileOpen?.addEventListener("click", (event) => {
+    void action(event.currentTarget, verifyInBrowser, "浏览器验证完成。");
   });
   recoverySaved.addEventListener("change", () => {
     if (recoverySaved.checked) setStatus("恢复码已确认保存。请妥善保管，它只显示这一次。");
@@ -636,7 +653,19 @@
   });
   byId("sync-sign-in").addEventListener("click", async (event) => {
     if (!mayCloseRecoveryNotice()) return;
-    const result = await action(event.currentTarget, () => runAuthTransition(() => controller.signIn(authInput())), "登录成功。", {
+    const result = await action(event.currentTarget, async () => {
+      const username = byId("sync-username").value.trim();
+      const password = byId("sync-password").value;
+      if (!/^[a-z0-9_.]{3,30}$/i.test(username)) throw new Error("用户名应为 3-30 位字母、数字、点或下划线。");
+      if (!password) throw new Error("请输入密码。");
+      if (!turnstileToken) await verifyInBrowser();
+      const input = authInput();
+      if (input.username !== username || input.password !== password) {
+        throw new Error("登录信息已修改，请确认后重新点击登录。");
+      }
+      setStatus("正在登录…");
+      return runAuthTransition(() => controller.signIn(input));
+    }, "登录成功。", {
       onError: (error) => { if (shouldResetTurnstileAfterAuthError(error)) resetTurnstileToken(); },
     });
     if (result) {

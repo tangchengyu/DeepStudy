@@ -19,14 +19,14 @@ function pngDimensions(filePath) {
 }
 
 test("master desktop package uses the next public master version", () => {
-  assert.equal(pkg.version, "1.2.55");
+  assert.equal(pkg.version, "1.2.56");
   assert.doesNotMatch(pkg.version, /local/i);
 });
 
 test("Android pilot package uses the same public version as the desktop app", () => {
   assert.equal(mobilePkg.version, pkg.version);
   assert.match(androidBuildGradle, new RegExp(`versionName "${pkg.version}"`));
-  assert.match(androidBuildGradle, /versionCode 1255/);
+  assert.match(androidBuildGradle, /versionCode 1256/);
 });
 
 test("Android WebView enables the storage and cookie capabilities required by Turnstile", () => {
@@ -37,6 +37,12 @@ test("Android WebView enables the storage and cookie capabilities required by Tu
   assert.match(androidMainActivity, /setAcceptCookie\(true\)/);
   assert.match(androidMainActivity, /setAcceptThirdPartyCookies\(webView, true\)/);
   assert.match(androidMainActivity, /setUserAgentString\(webSettings\.getUserAgentString\(\)\)/);
+});
+
+test("macOS releases build one signed universal DMG for Apple silicon and Intel", () => {
+  assert.match(pkg.scripts["pack:mac"], /--mac dmg --universal\b/);
+  assert.deepEqual(pkg.build.mac.target, [{ target: "dmg", arch: ["universal"] }]);
+  assert.notEqual(pkg.build.mac.identity, null);
 });
 
 test("packaging uses the DeepStudy clock icon on macOS and Windows", () => {
