@@ -218,6 +218,19 @@ test("macOS does not need the ball to be raised again", async (t) => {
   assert.equal(h.window().raised, 0);
 });
 
+test("a reopened ball still receives mouse presses on Windows", () => {
+  // With throttling off, Electron keeps the input child window hidden after hide() and show().
+  assert.equal(ballWindowOptions("win32").webPreferences.backgroundThrottling, true);
+  assert.equal(ballWindowOptions("darwin").webPreferences.backgroundThrottling, false);
+});
+
+test("the whole ball can be grabbed, including the open capsule", () => {
+  const page = read("renderer", "focus-ball.js");
+  for (const type of ["pointerdown", "pointerup", "pointercancel"]) {
+    assert.match(page, new RegExp(`ball\\.addEventListener\\("${type}"`));
+  }
+});
+
 test("the card view tolerates the size rounding of fractional display scaling", () => {
   const main = read("main.js");
   assert.match(main, /w > minW \+ CARD_SIZE_TOLERANCE \|\| h > minH \+ CARD_SIZE_TOLERANCE/);

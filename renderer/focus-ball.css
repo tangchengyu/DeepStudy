@@ -26,6 +26,11 @@ body {
   width: 64px;
   height: 64px;
   transform: translate(-50%, -50%);
+  cursor: grab;
+  touch-action: none;
+}
+#ball:active {
+  cursor: grabbing;
 }
 #ball[data-tone="maintenance"] {
   --edge: #dd9a1c;
@@ -57,11 +62,8 @@ body {
   background: var(--light);
   color: var(--ink);
   font: inherit;
-  cursor: grab;
+  cursor: inherit;
   outline: none;
-}
-.orb:active {
-  cursor: grabbing;
 }
 .level {
   position: absolute;

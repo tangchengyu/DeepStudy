@@ -22,13 +22,14 @@
 
   // The main process follows the cursor while the button is held, and decides
   // on release whether it was a click or a drag.
-  orb.addEventListener("pointerdown", (event) => {
+  // The open capsule is part of the ball, so it can be grabbed too.
+  ball.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
-    orb.setPointerCapture(event.pointerId);
+    ball.setPointerCapture(event.pointerId);
     window.focusBall.press();
   });
-  orb.addEventListener("pointerup", (event) => {
+  ball.addEventListener("pointerup", (event) => {
     if (event.button === 0) window.focusBall.release();
   });
-  orb.addEventListener("pointercancel", () => window.focusBall.cancel());
+  ball.addEventListener("pointercancel", () => window.focusBall.cancel());
 })();

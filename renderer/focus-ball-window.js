@@ -35,7 +35,10 @@ function ballWindowOptions(platform) {
       preload: path.join(__dirname, "focus-ball-preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
-      backgroundThrottling: false,
+      // On Windows, turning throttling off makes Electron leave the child window that takes
+      // mouse input hidden after hide() and show(). Every press on the reopened orb is then
+      // discarded. The page has no timers of its own, so throttling costs nothing.
+      backgroundThrottling: platform === "win32",
     },
   };
 }
