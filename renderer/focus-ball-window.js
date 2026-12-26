@@ -4,6 +4,7 @@ const core = require("./focus-ball-core");
 const HOVER_POLL_MS = 60;
 const DRAG_POLL_MS = 12;
 const COLLAPSE_DELAY_MS = 180;
+const RAISE_MS = 1000;
 
 function ballWindowOptions(platform) {
   return {
@@ -28,6 +29,8 @@ function ballWindowOptions(platform) {
     title: "DeepStudy",
     // Only a non-activating panel can join another app's full-screen Space on macOS.
     ...(platform === "darwin" ? { type: "panel" } : {}),
+    // A tool window stays out of Alt+Tab and Task View on Windows.
+    ...(platform === "win32" ? { type: "toolbar", thickFrame: false } : {}),
     webPreferences: {
       preload: path.join(__dirname, "focus-ball-preload.js"),
       contextIsolation: true,
@@ -66,6 +69,7 @@ function createFocusBall({
   let side = "right";
   let leftAt = 0;
   let hoverTimer = null;
+  let raiseTimer = null;
   let drag = null;
 
   const alive = () => Boolean(window) && !window.isDestroyed();
@@ -122,6 +126,12 @@ function createFocusBall({
     }, areaFor(cursor)));
   }
 
+  // On Windows every always-on-top window shares one band and the last one raised wins,
+  // so clicking the taskbar would bury the orb for good. This does not take focus.
+  function raise() {
+    if (alive()) window.moveTop();
+  }
+
   function startDrag() {
     stopDrag();
     drag = { cursor: screen.getCursorScreenPoint(), center: { ...center }, moved: false, timer: null };
@@ -160,6 +170,8 @@ function createFocusBall({
   function stopPolling() {
     clearInterval(hoverTimer);
     hoverTimer = null;
+    clearInterval(raiseTimer);
+    raiseTimer = null;
     if (drag) clearInterval(drag.timer);
     drag = null;
   }
@@ -176,6 +188,7 @@ function createFocusBall({
     window.showInactive();
     stopPolling();
     hoverTimer = setInterval(pollHover, HOVER_POLL_MS);
+    if (platform === "win32") raiseTimer = setInterval(raise, RAISE_MS);
     return true;
   }
 

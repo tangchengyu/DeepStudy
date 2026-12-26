@@ -165,6 +165,11 @@ let currentLongTaskDrag = null;
 let _minimizedByCode = false;
 const DEFAULT_WINDOW_WIDTH = 1180;
 const DEFAULT_WINDOW_HEIGHT = 780;
+// With fractional display scaling on Windows, the card view is a few pixels larger than
+// the minimum size, and changes again when it moves to a display with another scale.
+const CARD_SIZE_TOLERANCE = 8;
+// Crossing displays also reports a wrong size for a moment before the window is rescaled.
+const CARD_RESIZE_SETTLE_MS = 150;
 const timerWindows = new Map(); // keyed by mode: "stopwatch" | "countdown"
 
 function isTimerWindow(win) {
@@ -228,16 +233,23 @@ function createWindow() {
     mainWindow.hide();
   });
   mainWindow.on("show", closeFocusBall);
+  let resizeTimer = null;
   mainWindow.on("resize", () => {
     // Guard: don't react when resize is triggered by autoMinimize
     if (_minimizedByCode) return;
-    const [w, h] = mainWindow.getSize();
-    const [minW, minH] = [mainWindow.getMinimumSize()[0], mainWindow.getMinimumSize()[1]];
-    if (w > minW || h > minH) {
-      mainWindow.webContents.send("window:minimized-changed", false);
-    }
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(leaveCardViewIfEnlarged, CARD_RESIZE_SETTLE_MS);
   });
   return mainWindow;
+}
+
+function leaveCardViewIfEnlarged() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const [w, h] = mainWindow.getSize();
+  const [minW, minH] = mainWindow.getMinimumSize();
+  if (w > minW + CARD_SIZE_TOLERANCE || h > minH + CARD_SIZE_TOLERANCE) {
+    sendToMainWindow("window:minimized-changed", false);
+  }
 }
 
 function showWhenReady(window, fallbackMs = 5000) {

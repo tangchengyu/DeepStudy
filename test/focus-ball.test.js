@@ -110,11 +110,12 @@ test("the ball window pins above full-screen apps without hiding the Dock icon",
   assert.deepEqual(calls, [["top", true, "screen-saver"]]);
   assert.equal(ballWindowOptions("darwin").type, "panel");
   assert.equal(ballWindowOptions("darwin").enableLargerThanScreen, true);
-  assert.equal("type" in ballWindowOptions("win32"), false);
+  assert.equal(ballWindowOptions("win32").type, "toolbar");
+  assert.equal("type" in ballWindowOptions("linux"), false);
   assert.equal(ballWindowOptions("win32").skipTaskbar, true);
 });
 
-function harness(t, { position = { x: 700, y: 400 } } = {}) {
+function harness(t, { position = { x: 700, y: 400 }, platform = "darwin" } = {}) {
   t.mock.timers.enable({ apis: ["setInterval", "Date"] });
   const cursor = { x: 0, y: 0 };
   const opened = [];
@@ -126,6 +127,7 @@ function harness(t, { position = { x: 700, y: 400 } } = {}) {
       instance = this;
       this.visible = false;
       this.views = [];
+      this.raised = 0;
       this.webContents = Object.assign(new EventEmitter(), { send: (_channel, view) => this.views.push(view) });
     }
     isDestroyed() { return false; }
@@ -133,6 +135,7 @@ function harness(t, { position = { x: 700, y: 400 } } = {}) {
     setBounds(bounds) { this.bounds = bounds; }
     setIgnoreMouseEvents(value) { this.ignoring = value; }
     setAlwaysOnTop() {}
+    moveTop() { this.raised += 1; }
     setVisibleOnAllWorkspaces() {}
     showInactive() { this.visible = true; }
     hide() { this.visible = false; }
@@ -153,7 +156,7 @@ function harness(t, { position = { x: 700, y: 400 } } = {}) {
     writePosition: (value) => saved.push(value),
     onOpenCard: () => opened.push(true),
     onAcknowledge: () => { acknowledged += 1; },
-    platform: "darwin",
+    platform,
   });
   return {
     ball, saved, opened,
@@ -196,6 +199,29 @@ test("press and release without moving opens the card; moving drags and remember
   assert.equal(h.opened.length, 1);
   assert.deepEqual(h.saved, [{ x: 600, y: 500 }]);
   assert.deepEqual(h.window().bounds, core.windowBounds({ x: 600, y: 500 }));
+});
+
+test("on Windows the ball keeps coming back above the taskbar while it is shown", async (t) => {
+  const h = harness(t, { platform: "win32" });
+  await h.ball.show();
+  h.tick(3000);
+  assert.equal(h.window().raised, 3);
+  h.ball.hide();
+  h.tick(3000);
+  assert.equal(h.window().raised, 3);
+});
+
+test("macOS does not need the ball to be raised again", async (t) => {
+  const h = harness(t);
+  await h.ball.show();
+  h.tick(3000);
+  assert.equal(h.window().raised, 0);
+});
+
+test("the card view tolerates the size rounding of fractional display scaling", () => {
+  const main = read("main.js");
+  assert.match(main, /w > minW \+ CARD_SIZE_TOLERANCE \|\| h > minH \+ CARD_SIZE_TOLERANCE/);
+  assert.match(main, /setTimeout\(leaveCardViewIfEnlarged, CARD_RESIZE_SETTLE_MS\)/);
 });
 
 test("the ball ignores presses that come from another page", async (t) => {
