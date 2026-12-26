@@ -167,8 +167,11 @@
       deselectAll: "取消全选",
       exportSelected: "导出选中 TXT",
       deleteSelected: "删除选中",
-      focusDurationTitle: "选择专注时长",
-      customFocusTime: "自定义专注时间",
+      editFocusDuration: "点击设置专注时长",
+      openFocusBall: "收起为加速球",
+      stopwatchKindTip: "点“开始专注”后正计时",
+      countdownKindTip: "点“开始专注”后按专注时长倒计时",
+      timerKindLocked: "先重置当前计时，再切换计时方式",
       minutes: "分钟",
       start: "开始",
       stop: "停止",
@@ -429,8 +432,11 @@
       deselectAll: "Deselect All",
       exportSelected: "Export Selected TXT",
       deleteSelected: "Delete Selected",
-      focusDurationTitle: "Choose Focus Duration",
-      customFocusTime: "Custom Focus Time",
+      editFocusDuration: "Click to set the focus duration",
+      openFocusBall: "Shrink to the floating ball",
+      stopwatchKindTip: "Start Focus will count up",
+      countdownKindTip: "Start Focus will count down from the focus duration",
+      timerKindLocked: "Reset the current timer before switching",
       minutes: "min",
       start: "Start",
       stop: "Stop",
@@ -691,9 +697,6 @@
       ["#reflection-deselect-all", "deselectAll"],
       ["#reflection-export-selected", "exportSelected"],
       ["#reflection-delete-selected", "deleteSelected"],
-      ["#focus-duration-title", "focusDurationTitle"],
-      ["#focus-duration-cancel", "cancel"],
-      ['#focus-duration-form button[type="submit"]', "startFocus"],
       ["#sw-start", "start"],
       ["#sw-stop", "stop"],
       ["#sw-reset", "resetButton"],
@@ -735,7 +738,6 @@
     setLabelText('label:has(#long-ai-profile-select-main)', "usedApi");
     setLabelText('label:has(#planner-system-prompt)', "dailyPrompt");
     setLabelText('label:has(#long-system-prompt-main)', "longPrompt");
-    setLabelText('label:has(#focus-duration-input)', "customFocusTime");
     setLabelText('label:has(#long-task-title)', "taskName");
     setLabelText('label:has(#long-task-notes)', "notes");
     setLabelText('.quadrant-choice-grid fieldset:first-of-type legend', "importance");
@@ -809,9 +811,6 @@
     if (reflectionInput) reflectionInput.placeholder = t("reflectionPlaceholder");
     const modalDistractionInput = document.querySelector("#modal-distraction-text");
     if (modalDistractionInput) modalDistractionInput.placeholder = t("modalPlaceholder");
-    document.querySelectorAll(".focus-duration-preset").forEach((button) => {
-      button.textContent = t("minuteCount", { count: button.dataset.minutes });
-    });
     document.querySelectorAll(".preset-row button[data-seconds]").forEach((button) => {
       button.textContent = t("minuteCount", { count: Number(button.dataset.seconds) / 60 });
     });

@@ -15,7 +15,7 @@
     <div id="app">
       <header id="top-bar">
         <div class="brand">
-          <span class="brand-dot"></span><strong>deepstudy</strong>
+          <button id="ball-open" class="brand-dot" type="button" disabled></button><strong>deepstudy</strong>
         </div>
         <div class="top-controls">
           <button id="app-settings-open" class="tool-btn soul-btn" type="button" data-i18n="settings">
@@ -242,7 +242,7 @@
                   <div class="eyebrow">DEEP WORK</div>
                   <h2>现在，只做一件事</h2>
                 </div>
-                <div id="focus-timer" class="large-timer">25:00</div>
+                <div id="focus-timer" class="large-timer" role="button">25:00</div>
               </div>
               <div class="focus-actions">
                 <button id="focus-start" class="primary-btn" type="button" title="启动一段不被打断的单任务时间。【时间分块与番茄工作法通过明确时间边界，降低启动阻力并提升持续投入。】">
@@ -319,7 +319,7 @@
                 <span>把注意力从<span class="term-tip" tabindex="0" title="专注模式：大脑像聚光灯般调动前额叶皮层，沿熟悉的神经通路集中精力解决具体问题。">专注模式</span>切换到<span class="term-tip" tabindex="0" title="分散模式：大脑在放松状态下让思维发散，促使不同脑区产生随机连接，从而激发灵感与宏观洞察。">分散模式</span>。</span>
                 <span>在不使用电子产品娱乐的前提下，去做习惯性的、体力性的、亲近自然的、喜欢的事吧！</span>
               </div>
-              <div id="rest-timer" class="large-timer centered">15:00</div>
+              <div id="rest-timer" class="large-timer centered" role="button">15:00</div>
               <div class="center-actions">
                 <button id="rest-start" class="primary-btn" type="button">
                   开始休息</button
@@ -433,31 +433,6 @@
               </section>
             </section>
           </section>
-
-          <div id="focus-duration-modal" class="modal" hidden>
-            <form id="focus-duration-form" class="modal-card focus-duration-form" role="dialog" aria-modal="true" aria-labelledby="focus-duration-title">
-              <div class="settings-heading">
-                <div>
-                  <div class="eyebrow">FOCUS TIMER</div>
-                  <h2 id="focus-duration-title">选择专注时长</h2>
-                </div>
-                <button id="focus-duration-close" class="icon-btn compact" type="button" aria-label="关闭">×</button>
-              </div>
-              <div class="focus-duration-presets" role="group" aria-label="常用专注时长">
-                <button class="focus-duration-preset active" data-minutes="25" type="button">25 分钟</button>
-                <button class="focus-duration-preset" data-minutes="45" type="button">45 分钟</button>
-              </div>
-              <label class="focus-duration-custom">
-                <span>自定义专注时间</span>
-                <input id="focus-duration-input" type="number" min="1" max="240" value="25" inputmode="numeric" />
-                <small>分钟</small>
-              </label>
-              <div class="modal-actions">
-                <button id="focus-duration-cancel" class="secondary-btn" type="button">取消</button>
-                <button class="primary-btn" type="submit">开始专注</button>
-              </div>
-            </form>
-          </div>
 
           <section id="timer-only" hidden>
             <section id="stopwatch-panel" class="timer-panel">
@@ -809,6 +784,7 @@
     <script src="conflict-view.js"></script>
     <script src="conflict-actions.js"></script>
     <script src="i18n.js"></script>
+    <script src="focus-ball-core.js"></script>
     <script src="app.js"></script>
     <script src="continuous-sync.js"></script>
     <script src="sync-enrollment-ui.js"></script>

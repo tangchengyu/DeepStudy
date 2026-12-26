@@ -497,14 +497,45 @@ select:focus {
   font-size: 11px;
   padding: 0 5px;
 }
+/* Narrow windows hide .brand; in the card view its dot is the way to the floating ball */
+.is-minimized #top-bar .brand {
+  display: flex;
+  flex: none;
+}
 .is-minimized .brand strong {
-  font-size: 13px;
+  display: none;
+}
+.is-minimized #top-bar {
+  justify-content: flex-start;
+  gap: 10px;
 }
 .is-minimized .brand-dot {
-  width: 9px;
-  height: 9px;
-  border-width: 2px;
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  width: 16px;
+  height: 16px;
+  margin-left: 5px;
+  cursor: pointer;
+  transition: background var(--transition);
+}
+.is-minimized .brand-dot::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
+}
+.is-minimized .brand-dot:hover,
+.is-minimized .brand-dot:focus-visible {
+  outline: none;
+  background: var(--accent);
+}
+.is-minimized .tool-btn.selected {
+  border: 2px solid var(--accent-hover);
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+}
+.is-minimized .tool-btn:disabled {
+  cursor: not-allowed;
+}
+.is-minimized .tool-btn:disabled:not(.selected) {
+  opacity: 0.5;
 }
 .is-minimized .long-task-launch {
   min-width: 0;
@@ -732,11 +763,19 @@ select:focus {
   gap: 9px;
 }
 .brand-dot {
+  position: relative;
+  flex: none;
+  padding: 0;
+  background: transparent;
   width: 13px;
   height: 13px;
   border: 3px solid var(--accent);
   border-radius: 50%;
   box-shadow: 0 0 0 4px var(--accent-soft);
+}
+.brand-dot:disabled {
+  opacity: 1;
+  cursor: default;
 }
 .top-controls {
   display: flex;
@@ -1716,6 +1755,16 @@ button:disabled {
   text-align: center;
   margin: 25px 0;
 }
+.large-timer.editable {
+  border-radius: 12px;
+  cursor: pointer;
+}
+.large-timer.editable:hover,
+.large-timer.editable:focus-visible {
+  color: var(--accent-hover);
+  outline: none;
+  background: var(--accent-soft);
+}
 .rest-edit-inline {
   display: inline-flex;
   align-items: center;
@@ -2318,57 +2367,6 @@ button:disabled {
 }
 .modal-actions button {
   flex: 1;
-}
-.focus-duration-form {
-  display: grid;
-  gap: 16px;
-  width: min(430px, 100%);
-  padding: 24px;
-  border-color: var(--border);
-  background: var(--surface);
-  box-shadow: 0 24px 80px rgba(44, 62, 56, 0.24);
-  text-align: left;
-}
-.focus-duration-presets {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  padding: 5px;
-  border-radius: 12px;
-  background: var(--surface-3);
-}
-.focus-duration-preset {
-  min-height: 44px;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--text-muted);
-  font-weight: 800;
-  transition: all var(--transition);
-}
-.focus-duration-preset:hover,
-.focus-duration-preset.active {
-  border-color: var(--accent);
-  background: var(--surface);
-  color: var(--accent-hover);
-  box-shadow: 0 6px 18px rgba(44, 62, 56, 0.07);
-}
-.focus-duration-custom {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 92px auto;
-  align-items: center;
-  gap: 10px;
-  color: var(--text-muted);
-  font-size: 13px;
-  font-weight: 700;
-}
-.focus-duration-custom input {
-  height: 42px;
-  text-align: center;
-  font-family: Consolas, monospace;
-}
-.focus-duration-custom small {
-  color: var(--text-dim);
 }
 .settings-card,
 .app-settings-card {
@@ -3210,13 +3208,6 @@ button:disabled {
     width: 100%;
     height: 34px;
   }
-  .focus-duration-form {
-    padding: 18px;
-  }
-  .focus-duration-custom {
-    grid-template-columns: 1fr;
-    gap: 6px;
-  }
   .breathing-card {
     padding: 14px;
   }
@@ -3394,8 +3385,7 @@ button:disabled {
   background: rgba(50, 68, 59, 0.38);
 }
 
-.modal-card,
-.focus-duration-form {
+.modal-card {
   border-color: var(--border);
   background-color: var(--surface);
   box-shadow: 0 10px 30px rgba(50, 68, 59, 0.12);

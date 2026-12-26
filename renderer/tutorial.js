@@ -32,7 +32,7 @@
     {
       target: "#open-stopwatch",
       title: "独立秒表与倒计时",
-      description: "秒表适合开放式投入，倒计时适合有明确边界的任务。两者会在独立小窗口中打开，不打断主界面。",
+      description: "秒表适合开放式投入，倒计时适合有明确边界的任务。两者会在独立小窗口中打开，不打断主界面。勾选“卡片界面”后，这两个按钮改为选择专注计时方式，单击左上角圆点可以收起为置顶的加速球。",
       view: "gate",
     },
     {
@@ -86,7 +86,7 @@
     {
       target: "#focus-mode .section-header",
       title: "设定边界，再开始专注",
-      description: "在专注模式中设置时长、区分核心或维持性工作，然后开始、暂停或重置本次专注。计时记录会进入复盘数据。",
+      description: "在专注模式中点击时间数字设置时长、区分核心或维持性工作，然后开始、暂停或重置本次专注。计时记录会进入复盘数据。",
       view: "focus",
     },
     {
@@ -119,7 +119,7 @@
     { target: "#daily-plan-sidebar", title: "Clarify Today First", description: "Add tasks to Daily Plan with Enter, then tick the checkbox when done. Completed tasks are added to Daily Reflection automatically. Right-click a daily task to mark or unmark priority; use Clear Done to clean up the list.", view: "gate" },
     { target: "#chat-toggle", title: "Let AI Draft the Plan", description: "Open AI Chat and describe today's goals. The AI tool turns them into checklist tasks. Its settings now live in the global Settings window.", view: "gate" },
     { target: "#noise-control", title: "Protect Attention With Sound", description: "My White Noise supports built-in tracks, volume, playback speed, and local audio files.", view: "gate" },
-    { target: "#open-stopwatch", title: "Stopwatch and Countdown", description: "Use Stopwatch for open-ended work and Countdown for bounded work. Both open in small independent windows.", view: "gate" },
+    { target: "#open-stopwatch", title: "Stopwatch and Countdown", description: "Use Stopwatch for open-ended work and Countdown for bounded work. Both open in small independent windows. In Card View, these buttons choose how Focus counts instead, and the dot at the top left shrinks the card to an always-on-top floating ball.", view: "gate" },
     { target: "#long-tasks-open", title: "Manage Long Tasks", description: "Long Tasks use the important/urgent quadrant board. Ticking a long task completes it and syncs it to Daily Reflection; an undo button stays available for 10 seconds.", view: "gate" },
     { target: "#long-tasks-open", title: "Long Task Operations", description: "The colored left strip is the drag handle. Drag tasks across quadrants or reorder within one quadrant. Click the rest of the card to edit details. The right-click menu includes Copy to Today and Delete. In details, edit the reminder type and time directly. Markdown notes accept images dragged from Explorer, copied image-file paste, and screenshot clipboard paste; imported images stay on this computer.", view: "gate" },
     { target: "#app-settings-open", title: "One Settings Window", description: "The top Settings button is the shared entry point. Open the settings panel, choose a section on the left, and edit it on the right: General and Language changes the UI language, New API Configuration stores and tests model access, Daily AI and Long Task AI choose saved APIs and user-editable preference prompts, Quote Room manages saved quotes, Check Updates downloads newer GitHub Release installers, and Guide reopens this walkthrough.", view: "gate" },
@@ -128,7 +128,7 @@
     { target: "#focus-quote-screen", title: "Clear Attention Residue", description: "Click the quote card to refresh a saved sentence. Before working, pause briefly so the last task can leave working memory.", view: "gate" },
     { target: "#enter-gate", title: "Enter Focus Space", description: "When ready, enter the workspace. The guide will preview internal features and then return you to this gate.", view: "gate" },
     { target: ".mode-tabs", title: "Three Clear Modes", description: "Focus Mode is for single-task work, Rest Mode is for recovery, and Habit Building is for audit and reflection.", view: "focus" },
-    { target: "#focus-mode .section-header", title: "Set Boundaries", description: "Choose duration, mark work as core or maintenance, then start, pause, or reset. The record goes into your review data.", view: "focus" },
+    { target: "#focus-mode .section-header", title: "Set Boundaries", description: "Click the time to set the duration, mark work as core or maintenance, then start, pause, or reset. The record goes into your review data.", view: "focus" },
     { target: "#quick-distraction", title: "Capture Distraction", description: "When distracted, click Quick Add Distraction or press <kbd>Ctrl</kbd> + <kbd>D</kbd>. Capture it first, then return attention to the task.", view: "focus" },
     { target: "#breathing-card", title: "Rest Is Not More Input", description: "Rest Mode includes a timer, breathing practice, and local audio prompts. Movement or breathing helps recovery more than scrolling.", view: "rest" },
     { target: "#habit-mode", title: "Build Long Feedback", description: "Use Habit Building to review time audit, focus records, and Daily Reflection, then adjust tomorrow's plan.", view: "habit" },

@@ -49,6 +49,9 @@ function refreshLocaleSensitiveViews() {
   TimeAudit.render();
   DistractionList.render();
   $("#work-type-toggle")?.dispatchEvent(new Event("change"));
+  FocusMode.refreshView();
+  RestMode.render();
+  FocusBall.refreshView();
 }
 function formatClock(ms, hundredths = false) {
   const n = Math.max(0, ms);
@@ -1714,7 +1717,12 @@ const AudioControls = (() => {
   renderTracks();
   applyVolume();
   refreshCustomTracks();
-  return {};
+  function isAudible() {
+    const track = allTracks().find((item) => item.id === activeTrackId);
+    const player = track && playerForExistingTrack(track);
+    return Boolean(player) && !player.paused && volume > 0;
+  }
+  return { isAudible };
 })();
 
 function switchMode(mode) {
@@ -1881,6 +1889,76 @@ const TimerFeedback = (() => {
   return { starting, started, blocked };
 })();
 
+// Click-to-edit clock shared by the focus and rest timers. It commits on Enter or as
+// soon as focus leaves the fields, so pressing Start right after typing uses the new time.
+function setupClockEditor({ display, canEdit, getMs, setMs, render, label, maxHours }) {
+  function open() {
+    if (!canEdit() || display.querySelector(".rest-edit-inline")) return;
+    const total = Math.floor(getMs() / 1000);
+    const fields = [
+      ["hourShort", Math.floor(total / 3600), maxHours],
+      ["minuteShort", Math.floor((total % 3600) / 60), 59],
+      ["secondShort", total % 60, 59],
+    ];
+    const group = document.createElement("div");
+    group.className = "rest-edit-inline";
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", tr(label));
+    const inputs = fields.map(([key, value, max], index) => {
+      if (index) {
+        const separator = document.createElement("span");
+        separator.className = "rest-edit-sep";
+        separator.textContent = ":";
+        group.append(separator);
+      }
+      const field = document.createElement("label");
+      const caption = document.createElement("span");
+      caption.textContent = tr(key);
+      const input = document.createElement("input");
+      input.type = "number";
+      input.min = "0";
+      input.max = String(max);
+      input.value = String(value);
+      field.append(caption, input);
+      group.append(field);
+      return input;
+    });
+    let closed = false;
+    function close(save) {
+      if (closed) return;
+      closed = true;
+      if (save && canEdit()) {
+        const [hours, minutes, seconds] = inputs.map((input) =>
+          Math.max(0, Math.min(Number(input.max), Math.floor(Number(input.value) || 0))));
+        const ms = (hours * 3600 + minutes * 60 + seconds) * 1000;
+        if (ms > 0) setMs(ms);
+      }
+      render();
+    }
+    group.addEventListener("pointerdown", (event) => {
+      if (event.target.tagName !== "INPUT") event.preventDefault();
+    });
+    group.addEventListener("focusout", (event) => {
+      if (!group.contains(event.relatedTarget)) close(true);
+    });
+    group.addEventListener("keydown", (event) => {
+      event.stopPropagation();
+      if (event.key === "Enter") close(true);
+      if (event.key === "Escape") close(false);
+    });
+    display.replaceChildren(group);
+    const first = inputs.find((input) => Number(input.value) > 0) || inputs[1];
+    first.focus();
+    first.select();
+  }
+  display.addEventListener("click", open);
+  display.addEventListener("keydown", (event) => {
+    if (event.target !== display || !["Enter", " "].includes(event.key)) return;
+    event.preventDefault();
+    open();
+  });
+}
+
 const FocusMode = (() => {
   let selectedMs = 25 * 60000,
     remaining = selectedMs,
@@ -1893,26 +1971,59 @@ const FocusMode = (() => {
     sessionFocusedMs = 0,
     sessionTypes = new Set(),
     pausedByModal = false,
-    startPending = false;
+    startPending = false,
+    // "stopwatch" counts up; "countdown" and "" both count down from selectedMs.
+    // The choice belongs to the card view, see syncKindButtons().
+    timerKind = "";
+  const MAX_FOCUS_MS = 240 * 60000;
   const startGate = window.DeepStudyTimerSync.createSingleFlightGate();
   const display = $("#focus-timer");
-  const durationModal = $("#focus-duration-modal");
-  const durationForm = $("#focus-duration-form");
-  const durationInput = $("#focus-duration-input");
+  const kindButtons = { stopwatch: $("#open-stopwatch"), countdown: $("#open-countdown") };
+  const isStopwatch = () => timerKind === "stopwatch";
+  const elapsedMs = () => sessionFocusedMs + (segmentStart ? Date.now() - segmentStart : 0);
+  const canEditDuration = () =>
+    !isStopwatch() && !running && !startPending && !sessionStart && remaining === selectedMs;
   function type() {
     return $("#work-type-toggle").checked ? "core" : "maintenance";
   }
   function render() {
-    display.textContent = formatClock(remaining).slice(3);
+    display.textContent = formatFlexibleClock(isStopwatch() ? elapsedMs() : remaining);
+    const editable = canEditDuration();
+    display.classList.toggle("editable", editable);
+    display.tabIndex = editable ? 0 : -1;
+    display.title = editable ? tr("editFocusDuration") : "";
+    syncKindButtons();
     $("#focus-start").textContent = startPending
       ? "正在启动…"
       : running
       ? tr("focusRunning")
-      : remaining < selectedMs
+      : sessionStart || remaining < selectedMs
         ? tr("continueFocus")
         : tr("startFocus");
     $("#focus-start").disabled = running || startPending;
     $("#focus-pause").disabled = !running;
+  }
+  function syncKindButtons() {
+    const cardView = document.body.classList.contains("is-minimized");
+    Object.entries(kindButtons).forEach(([kind, button]) => {
+      button.classList.toggle("selected", cardView && timerKind === kind);
+      if (cardView) button.setAttribute("aria-pressed", String(timerKind === kind));
+      else button.removeAttribute("aria-pressed");
+      // Outside the card view these buttons open the standalone timer windows.
+      button.disabled = cardView && (Boolean(sessionStart) || startPending);
+      button.title = !cardView ? "" : button.disabled ? tr("timerKindLocked") : tr(`${kind}KindTip`);
+    });
+  }
+  function toggleKind(kind) {
+    if (sessionStart || startPending) return;
+    timerKind = timerKind === kind ? "" : kind;
+    render();
+  }
+  // The full view has no way to show or change the choice, so it only outlives the
+  // card view while a session that depends on it is still in progress.
+  function refreshView() {
+    if (!document.body.classList.contains("is-minimized") && !sessionStart && !startPending) timerKind = "";
+    render();
   }
   function recordSegment() {
     if (!segmentStart) return;
@@ -1922,32 +2033,18 @@ const FocusMode = (() => {
     segmentStart = 0;
   }
   function tick() {
+    if (isStopwatch()) {
+      render();
+      return;
+    }
     remaining = Math.max(0, target - Date.now());
     render();
     publishTimer("heartbeat");
     if (remaining <= 0) finish();
   }
-  function setDuration(minutes) {
-    const safeMinutes = Math.max(1, Math.min(240, Number(minutes) || 25));
-    selectedMs = safeMinutes * 60000;
+  function setDuration(ms) {
+    selectedMs = Math.max(1000, Math.min(MAX_FOCUS_MS, Number(ms) || 25 * 60000));
     remaining = selectedMs;
-    durationInput.value = String(safeMinutes);
-    $$(".focus-duration-preset").forEach((button) =>
-      button.classList.toggle("active", Number(button.dataset.minutes) === safeMinutes),
-    );
-    render();
-  }
-  function closeDurationModal() {
-    durationModal.hidden = true;
-  }
-  function openDurationModal() {
-    durationInput.value = String(Math.round(selectedMs / 60000));
-    $$(".focus-duration-preset").forEach((button) =>
-      button.classList.toggle("active", Number(button.dataset.minutes) === Number(durationInput.value)),
-    );
-    durationModal.hidden = false;
-    durationInput.focus();
-    durationInput.select();
   }
   function beginFocus() {
     return startGate.run(async () => {
@@ -1957,7 +2054,8 @@ const FocusMode = (() => {
       render();
       try {
         const claimAt = Date.now();
-        const granted = await claimActiveTimer({
+        // Other devices only understand countdowns, so a stopwatch stays on this device.
+        const granted = isStopwatch() || await claimActiveTimer({
           mode: "focus", status: "running", targetEndAt: claimAt + remaining,
           remainingMs: Math.max(0, Math.round(remaining)), plannedMs: Math.max(1, Math.round(selectedMs)),
           sessionStartAt: sessionStart || claimAt, segmentStartAt: claimAt,
@@ -1977,7 +2075,7 @@ const FocusMode = (() => {
               ? "mixed"
               : (sessionTypes.values().next().value ?? type()),
           types: [...sessionTypes],
-          plannedMinutes: selectedMs / 60000,
+          ...(isStopwatch() ? { timerKind } : { plannedMinutes: selectedMs / 60000 }),
         });
         TimerFeedback.started("focus");
       } finally {
@@ -1988,15 +2086,11 @@ const FocusMode = (() => {
   }
   async function start() {
     if (running || remaining <= 0) return;
-    if (!sessionStart && remaining === selectedMs) {
-      openDurationModal();
-      return;
-    }
     await beginFocus();
   }
   function pause(reason = "manual") {
     if (!running) return;
-    remaining = Math.max(0, target - Date.now());
+    if (!isStopwatch()) remaining = Math.max(0, target - Date.now());
     running = false;
     clearInterval(timer);
     timer = null;
@@ -2012,7 +2106,7 @@ const FocusMode = (() => {
       id: createId(),
       start: sessionStart,
       end: Date.now(),
-      plannedMs: selectedMs,
+      plannedMs: isStopwatch() ? Math.max(1, Math.round(sessionFocusedMs)) : selectedMs,
       focusedMs: Math.round(sessionFocusedMs),
       type:
         sessionTypes.size > 1
@@ -2020,19 +2114,21 @@ const FocusMode = (() => {
           : (sessionTypes.values().next().value ?? type()),
       types: [...sessionTypes],
       completed,
+      ...(isStopwatch() ? { timerKind } : {}),
     });
     writeJSON(KEYS.sessions, sessions.slice(-1000));
   }
   function reset() {
     if (running) pause("reset");
-    saveSession(false);
+    // A stopwatch has no target to miss: stopping it is how the session ends.
+    saveSession(isStopwatch());
     remaining = selectedMs;
     sessionStart = 0;
     sessionFocusedMs = 0;
     sessionTypes = new Set();
     FocusTracker.log("focus-reset");
     publishTimer("release");
-    render();
+    refreshView();
   }
   function finish() {
     clearInterval(timer);
@@ -2043,13 +2139,14 @@ const FocusMode = (() => {
     FocusTracker.log("focus-completed", { type: type() });
     publishTimer("release");
     alarm();
+    FocusBall.alert(type());
     render();
     setTimeout(() => {
       remaining = selectedMs;
       sessionStart = 0;
       sessionFocusedMs = 0;
       sessionTypes = new Set();
-      render();
+      refreshView();
       switchMode("rest");
       playFocusRestPrompt();
     }, 900);
@@ -2072,29 +2169,14 @@ const FocusMode = (() => {
     segmentType = type();
     sessionTypes.add(segmentType);
   }
-  $$(".focus-duration-preset").forEach((button) =>
-    button.addEventListener("click", () => {
-      setDuration(Number(button.dataset.minutes));
-    }),
-  );
-  durationInput.addEventListener("input", () => {
-    $$(".focus-duration-preset").forEach((button) =>
-      button.classList.toggle("active", Number(button.dataset.minutes) === Number(durationInput.value)),
-    );
-  });
-  durationForm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    setDuration(durationInput.value);
-    closeDurationModal();
-    await beginFocus();
-  });
-  $("#focus-duration-close").addEventListener("click", closeDurationModal);
-  $("#focus-duration-cancel").addEventListener("click", closeDurationModal);
-  durationModal.addEventListener("click", (event) => {
-    if (event.target === durationModal) closeDurationModal();
-  });
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !durationModal.hidden) closeDurationModal();
+  setupClockEditor({
+    display,
+    canEdit: canEditDuration,
+    getMs: () => selectedMs,
+    setMs: setDuration,
+    render,
+    label: "editFocusDuration",
+    maxHours: 4,
   });
   $("#focus-start").addEventListener("click", () => { void start(); });
   $("#focus-pause").addEventListener("click", () => pause());
@@ -2124,6 +2206,7 @@ const FocusMode = (() => {
     return wasRunning;
   }
   function publishTimer(action) {
+    if (isStopwatch()) return;
     publishActiveTimer(action, {
       mode: "focus",
       status: running ? "running" : "paused",
@@ -2139,6 +2222,8 @@ const FocusMode = (() => {
   function adoptRemoteTimer(remote) {
     if (running) pause("takeover");
     clearInterval(timer);
+    if (isStopwatch()) saveSession(true);
+    timerKind = "";
     selectedMs = Math.max(1000, Number(remote.plannedMs) || 25 * 60000);
     const remoteRemaining = remote.status === "running" && remote.targetEndAt != null && Number.isFinite(Number(remote.targetEndAt))
       ? Math.max(0, Number(remote.targetEndAt) - Date.now())
@@ -2151,14 +2236,24 @@ const FocusMode = (() => {
     running = remote.status === "running" && remaining > 0;
     segmentStart = running ? Date.now() : 0;
     target = Date.now() + remaining;
-    durationInput.value = String(Math.max(1, Math.round(selectedMs / 60000)));
     if (running) timer = setInterval(tick, 200);
     render();
   }
   function refreshFromClock() {
     if (running) tick();
   }
-  return { pauseForModal, resumeAfterModal, checkpoint, pauseForSync, adoptRemoteTimer, refreshFromClock };
+  function snapshot() {
+    return {
+      running,
+      started: Boolean(sessionStart),
+      kind: timerKind,
+      elapsedMs: elapsedMs(),
+      remainingMs: running ? Math.max(0, target - Date.now()) : remaining,
+      totalMs: selectedMs,
+      workType: type(),
+    };
+  }
+  return { pauseForModal, resumeAfterModal, checkpoint, pauseForSync, adoptRemoteTimer, refreshFromClock, toggleKind, refreshView, snapshot };
 })();
 
 const DistractionModal = (() => {
@@ -2243,8 +2338,15 @@ const RestMode = (() => {
     restStart = 0,
     startPending = false;
   const startGate = window.DeepStudyTimerSync.createSingleFlightGate();
+  const canEditDuration = () =>
+    !running && !startPending && !completedSegments.length && remaining === total;
   function render() {
-    $("#rest-timer").textContent = formatFlexibleClock(remaining);
+    const display = $("#rest-timer");
+    display.textContent = formatFlexibleClock(remaining);
+    const editable = canEditDuration();
+    display.classList.toggle("editable", editable);
+    display.tabIndex = editable ? 0 : -1;
+    display.title = editable ? tr("editRestDuration") : "";
     $("#rest-start").disabled = running || startPending || remaining <= 0;
     $("#rest-start").textContent = startPending ? "正在启动…" : remaining < total ? tr("continueRest") : tr("startRest");
     $("#rest-pause").disabled = !running;
@@ -2277,6 +2379,7 @@ const RestMode = (() => {
       FocusTracker.log("rest-completed");
       publishTimer("release");
       alarm();
+      FocusBall.alert("rest");
       render();
     }
   }
@@ -2349,60 +2452,19 @@ const RestMode = (() => {
     switchMode("focus");
   }
 
-  // Click-to-edit timer: clicking the rest-timer (when idle) shows inline inputs
-  function setupTimerEdit() {
-    const timer = $("#rest-timer");
-    timer.addEventListener("click", () => {
-      if (running || completedSegments.length > 0 || remaining < total) return;
-      // Parse current time
-      const totalSec = Math.floor(remaining / 1000);
-      const h = Math.floor(totalSec / 3600);
-      const m = Math.floor((totalSec % 3600) / 60);
-      const s = totalSec % 60;
-      // Build inline edit UI
-      timer.innerHTML = `
-        <div class="rest-edit-inline" role="group" aria-label="${tr("editRestDuration")}">
-          <label><span>${tr("hourShort")}</span><input id="rest-edit-h" type="number" min="0" max="23" value="${h}" aria-label="${tr("hourShort")}" /></label>
-          <span class="rest-edit-sep">:</span>
-          <label><span>${tr("minuteShort")}</span><input id="rest-edit-m" type="number" min="0" max="59" value="${m}" aria-label="${tr("minuteShort")}" /></label>
-          <span class="rest-edit-sep">:</span>
-          <label><span>${tr("secondShort")}</span><input id="rest-edit-s" type="number" min="0" max="59" value="${s}" aria-label="${tr("secondShort")}" /></label>
-        </div>`;
-      const hInput = $("#rest-edit-h");
-      const mInput = $("#rest-edit-m");
-      const sInput = $("#rest-edit-s");
-      function confirmEdit() {
-        const hours = Math.max(0, Math.min(23, Number(hInput.value) || 0));
-        const minutes = Math.max(0, Math.min(59, Number(mInput.value) || 0));
-        const seconds = Math.max(0, Math.min(59, Number(sInput.value) || 0));
-        const ms = (hours * 3600 + minutes * 60 + seconds) * 1000;
-        if (ms > 0) {
-          total = ms;
-          remaining = total;
-        }
-        render();
-      }
-      [hInput, mInput, sInput].forEach((input) => {
-        input.addEventListener("change", confirmEdit);
-        input.addEventListener("blur", () => {
-          setTimeout(() => {
-            if (!timer.contains(document.activeElement)) confirmEdit();
-          }, 200);
-        });
-        input.addEventListener("keydown", (e) => {
-          if (e.key === "Enter") { e.target.blur(); }
-        });
-      });
-      hInput.focus();
-      hInput.select();
-    });
-  }
-
   $("#rest-start").addEventListener("click", () => { void start(); });
   $("#rest-pause").addEventListener("click", pause);
   $("#rest-reset").addEventListener("click", reset);
   $("#rest-return-focus").addEventListener("click", returnToFocus);
-  setupTimerEdit();
+  setupClockEditor({
+    display: $("#rest-timer"),
+    canEdit: canEditDuration,
+    getMs: () => total,
+    setMs: (ms) => { total = remaining = ms; },
+    render,
+    label: "editRestDuration",
+    maxHours: 23,
+  });
   render();
   function pauseForSync() {
     const wasRunning = running;
@@ -2443,7 +2505,15 @@ const RestMode = (() => {
   function refreshFromClock() {
     if (running) tick();
   }
-  return { pauseForSync, adoptRemoteTimer, refreshFromClock };
+  function snapshot() {
+    return {
+      running,
+      started: Boolean(restStart),
+      remainingMs: running ? Math.max(0, target - Date.now()) : remaining,
+      totalMs: total,
+    };
+  }
+  return { pauseForSync, adoptRemoteTimer, refreshFromClock, render, snapshot };
 })();
 
 function refreshTimersFromClock() {
@@ -2475,6 +2545,7 @@ window.addEventListener("deepstudy:timer-takeover", (event) => {
 const Breathing = (() => {
   let frame = null,
     audio = null,
+    activeKind = "",
     runId = 0;
   const stage = $("#breathing-stage");
   const plans = {
@@ -2588,6 +2659,7 @@ const Breathing = (() => {
 
     stage.hidden = false;
     audio = plan.audio;
+    activeKind = kind;
     audio.playbackRate = timeline.playbackRate;
     audio.preservesPitch = false;
     audio.onended = stop;
@@ -2637,7 +2709,72 @@ const Breathing = (() => {
     button.addEventListener("click", () => start(button.dataset.kind)),
   );
   $("#breathing-stop").addEventListener("click", stop);
-  return { stop };
+  function snapshot() {
+    if (!audio || audio.paused || !Number.isFinite(audio.duration)) return null;
+    const rate = audio.playbackRate || 1;
+    return {
+      kind: activeKind,
+      remainingMs: ((audio.duration - audio.currentTime) / rate) * 1000,
+      totalMs: (audio.duration / rate) * 1000,
+    };
+  }
+  return { stop, snapshot };
+})();
+
+// Mirrors the timers into the floating ball. This page stays the only clock:
+// it keeps running while its window is hidden and sends what the ball should show.
+const FocusBall = (() => {
+  const openButton = $("#ball-open");
+  let active = false;
+  let alertTone = "";
+  let poll = null;
+  function view() {
+    const focus = FocusMode.snapshot();
+    const rest = RestMode.snapshot();
+    // Starting the next timer elsewhere also answers the reminder.
+    if (alertTone && (focus.running || rest.running)) alertTone = "";
+    return FocusBallCore.describeBall({
+      activeMode,
+      focus,
+      rest,
+      breathing: Breathing.snapshot(),
+      music: AudioControls.isAudible(),
+      alert: alertTone,
+      task: FocusBallCore.firstOpenTask(DailyPlan.getTasks()) || tr("planEmpty"),
+    });
+  }
+  function push() {
+    if (active) window.electronAPI.updateFocusBall(view());
+  }
+  function setActive(next) {
+    active = next;
+    clearInterval(poll);
+    poll = active ? setInterval(push, 200) : null;
+    if (!active) alertTone = "";
+    push();
+  }
+  function alert(tone) {
+    if (!active) return;
+    alertTone = tone;
+    push();
+  }
+  function refreshView() {
+    openButton.disabled = !document.body.classList.contains("is-minimized");
+    openButton.title = openButton.disabled ? "" : tr("openFocusBall");
+    openButton.setAttribute("aria-label", tr("openFocusBall"));
+  }
+  if (window.electronAPI) {
+    openButton.addEventListener("click", () => {
+      window.electronAPI.openFocusBall(view()).catch((error) => console.warn(error));
+    });
+    window.electronAPI.onFocusBallActiveChanged(setActive);
+    window.electronAPI.onFocusBallAcknowledged(() => {
+      alertTone = "";
+      push();
+    });
+  }
+  refreshView();
+  return { alert, refreshView };
 })();
 
 const Reflections = (() => {
@@ -3104,25 +3241,28 @@ if (window.electronAPI) {
 
   window.electronAPI.onMinimizedChanged((minimized) => {
     document.body.classList.toggle("is-minimized", minimized);
+    FocusMode.refreshView();
+    FocusBall.refreshView();
     if (minimized) {
-      switchMode("focus");
+      // 休息中进入卡片界面时留在休息页，不打断正在看的计时
+      if (activeMode === "habit") switchMode("focus");
       // 卡片界面同时收起模式切换按钮行
       setTabsCollapsed(true);
       // 确保复选框保持勾选，与窗口最小化状态同步
       $("#auto-minimize").checked = true;
     } else {
-      document.body.classList.remove("is-minimized");
       $("#auto-minimize").checked = false;
       setTabsCollapsed(false);
     }
   });
 
-  $("#open-stopwatch").addEventListener("click", () =>
-    window.electronAPI.openTimerWindow("stopwatch"),
-  );
-  $("#open-countdown").addEventListener("click", () =>
-    window.electronAPI.openTimerWindow("countdown"),
-  );
+  // 卡片界面里是计时方式的选择；完整界面里仍然打开独立窗口
+  ["stopwatch", "countdown"].forEach((kind) => {
+    $(`#open-${kind}`).addEventListener("click", () => {
+      if (document.body.classList.contains("is-minimized")) FocusMode.toggleKind(kind);
+      else window.electronAPI.openTimerWindow(kind);
+    });
+  });
   $("#long-tasks-open").addEventListener("click", async () => {
     $("#long-tasks-open").classList.remove("reminder-alert");
     await window.electronAPI.acknowledgeReminders();
