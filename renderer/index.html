@@ -80,7 +80,7 @@
             长期任务
           </button>
           <button id="sync-account-open" class="tool-btn sync-account-button" type="button">
-            <span>账号同步</span>
+            <span>账号同步</span><span id="sync-locked" hidden>待恢复</span>
             <span id="sync-conflict-count" class="sync-conflict-count" aria-label="待处理冲突" hidden>0</span>
           </button>
           <label class="aot-label"
@@ -710,11 +710,16 @@
             </div>
             <span id="sync-session-badge" class="sync-badge">尚未登录</span>
           </div>
+          <div id="sync-restore-panel" hidden>
+            <p class="sync-form-note">恢复上次登录可能需要输入 Mac 登录钥匙串密码。也可以在下方直接登录。</p>
+            <button id="sync-unlock" class="secondary-btn" type="button">从钥匙串恢复登录</button>
+          </div>
           <div class="sync-grid">
             <label>同步服务地址<input id="sync-gateway-url" type="url" spellcheck="false" placeholder="https://deepstudy-gateway.jackbreese585.workers.dev" /></label>
             <label>用户名<input id="sync-username" autocomplete="username" maxlength="30" /></label>
             <label>密码<input id="sync-password" type="password" autocomplete="current-password" minlength="10" maxlength="128" /></label>
           </div>
+          <label id="sync-remember-option" hidden><input type="checkbox" id="sync-remember" checked /> 在这台 Mac 上记住登录（可能需要钥匙串授权）</label>
           <p id="sync-password-rule" class="sync-form-note">密码需要 10-128 个字符；可以使用字母、数字、符号或中文。</p>
           <div class="sync-turnstile-panel">
             <div>
@@ -723,6 +728,7 @@
             </div>
             <div id="sync-turnstile-host" class="sync-turnstile-host" aria-live="polite">
               <button id="sync-turnstile-open" class="secondary-btn" type="button">打开浏览器验证</button>
+              <button id="sync-turnstile-cancel" class="secondary-btn" type="button" hidden>取消验证</button>
             </div>
           </div>
           <div class="sync-actions sync-primary-actions">

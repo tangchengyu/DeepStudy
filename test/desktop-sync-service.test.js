@@ -745,3 +745,80 @@ test("legacy long-task image restore ignores incomplete chunks without crashing"
     assert.equal(fs.existsSync(path.join(imagesDir, "remote.png")), false);
   });
 });
+
+test("Mac startup stays silent with no credentials or a different build, then resumes on explicit unlock", async () => {
+  const { createCredentialStore } = require(MODULE_PATH);
+  await withTempDir((directory) => {
+    let probes = 0;
+    const filePath = path.join(directory, "credentials.json");
+    const store = (installationId) => createCredentialStore({
+      fs, filePath, installationId, platform: "darwin",
+      safeStorage: {
+        isEncryptionAvailable() { probes++; return true; },
+        encryptString: () => Buffer.from("encrypted"),
+        decryptString: () => "saved",
+      },
+    });
+    const first = store("first");
+    assert.equal(first.loadToken(), "");
+    first.securityStatus();
+    assert.equal(probes, 0);
+    first.saveToken("saved", "alice");
+    const next = store("next");
+    assert.equal(next.loadToken(), "");
+    assert.equal(next.scopeKey(), "");
+    assert.equal(next.securityStatus().persistence, "locked");
+    assert.equal(probes, 1);
+    next.unlock();
+    assert.equal(next.scopeKey(), "alice");
+    assert.equal(store("next").loadToken(), "saved");
+    assert.equal(probes, 3);
+  });
+});
+
+for (const failure of ["decrypt", "availability", "encrypt", "opt-out"]) {
+  test(`Mac ${failure} keeps sign-in and authenticated sync working without persisting a token`, async () => {
+    const { createCredentialStore, createDesktopSyncService, createStateStore } = require(MODULE_PATH);
+    await withTempDir(async (directory) => {
+      const filePath = path.join(directory, "credentials.json");
+      let probes = 0;
+      const credentialStore = createCredentialStore({
+        fs, filePath, platform: "darwin", installationId: "new",
+        safeStorage: {
+          isEncryptionAvailable() {
+            probes++;
+            if (failure === "availability") throw new Error("locked");
+            return true;
+          },
+          encryptString() { throw new Error("denied"); },
+          decryptString() { throw new Error("denied"); },
+        },
+      });
+      const stateStore = createStateStore({ fs, filePath: path.join(directory, "state.json") });
+      const service = createDesktopSyncService({
+        credentialStore, stateStore,
+        fetch: async (url, init) => {
+          if (url.endsWith("/sign-in")) return Response.json({ user: { username: "alice" } }, { headers: { "set-auth-token": "new-session" } });
+          assert.equal(init.headers.Authorization, "Bearer new-session");
+          return Response.json({ results: [] });
+        },
+      });
+      if (failure === "decrypt") {
+        fs.writeFileSync(filePath, JSON.stringify({ version: 2, encryptedToken: "YWJj", scopeKey: "alice" }));
+        assert.equal(service.status().credentialStorage.persistence, "locked");
+        assert.equal(probes, 0);
+        credentialStore.unlock();
+        assert.equal(service.status().signedIn, false);
+        assert.equal(fs.existsSync(filePath), true);
+      }
+      await service.signIn({ username: "alice", gatewayUrl: "https://gateway.example", remember: failure !== "opt-out" });
+      const status = service.status();
+      assert.equal(status.signedIn, true);
+      assert.equal(status.credentialStorage.persistence, "memory-only");
+      await service.push([], { expectedScopeKey: status.scopeKey, expectedAuthGeneration: status.authGeneration });
+      assert.equal(probes, failure === "opt-out" ? 0 : 1);
+      assert.equal(fs.existsSync(filePath), false);
+      assert.equal(fs.existsSync(filePath + ".bak"), false);
+    });
+  });
+}

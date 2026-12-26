@@ -1,7 +1,7 @@
 const path = require("node:path");
 const crypto = require("node:crypto");
 
-const MEMORY_ONLY_WARNING = "当前系统没有可用的安全凭据存储，登录令牌仅保留在本次运行的内存中，退出软件后需要重新登录。";
+const MEMORY_ONLY_WARNING = "登录令牌仅保留在本次运行的内存中，退出软件后需要重新登录。";
 const DEFAULT_GATEWAY_URL = "https://deepstudy-gateway.jackbreese585.workers.dev";
 
 function canPersistSecurely(safeStorage, platform) {
@@ -39,51 +39,96 @@ function atomicWriteJson(fs, filePath, value, { preserveExistingBackup = false }
   fs.copyFileSync(filePath, backup);
 }
 
-function createCredentialStore({ fs, filePath, safeStorage, platform = process.platform }) {
+function createCredentialStore({ fs, filePath, safeStorage, platform = process.platform, installationId = "" }) {
   let memoryToken = "";
   let memoryScopeKey = "";
-  const securePersistence = () => canPersistSecurely(safeStorage, platform);
+  let pending = null;
+  let checked = false;
+  let memoryOnly = false;
+  let denied = false;
+
+  function securityStatus() {
+    if (memoryOnly) return { persistence: "memory-only", warning: MEMORY_ONLY_WARNING };
+    if (pending) return {
+      persistence: "locked", accessDenied: denied,
+      warning: denied ? "未能读取钥匙串。可直接使用账号密码登录，本次运行不会再尝试保存凭据。" : "自动同步已暂停。可从 Mac 钥匙串恢复登录，或使用账号密码重新登录。",
+    };
+    return { persistence: memoryToken ? "os-encrypted" : "none", warning: "" };
+  }
+
+  function clearToken() {
+    memoryToken = "";
+    memoryScopeKey = "";
+    pending = null;
+    checked = true;
+    memoryOnly = false;
+    fs.rmSync(filePath, { force: true });
+    fs.rmSync(`${filePath}.bak`, { force: true });
+  }
+
+  function unlock() {
+    if (!pending) return;
+    const stored = pending;
+    try {
+      if (!canPersistSecurely(safeStorage, platform)) throw new Error("Storage unavailable");
+      const token = safeStorage.decryptString(Buffer.from(stored.encryptedToken, "base64"));
+      if (!token) throw new Error("Empty credential");
+      memoryToken = token;
+      memoryScopeKey = stored.version === 2 ? String(stored.scopeKey || "") : "";
+      pending = null;
+      denied = false;
+    } catch {
+      denied = true;
+      return;
+    }
+    // Only remember successful access. A failed marker update must not interrupt sync.
+    if (platform === "darwin" && installationId && stored.installationId !== installationId) {
+      try { atomicWriteJson(fs, filePath, { ...stored, installationId }); } catch {}
+    }
+  }
+
+  function loadToken() {
+    if (checked) return memoryToken;
+    checked = true;
+    try {
+      const stored = JSON.parse(fs.readFileSync(filePath, "utf8"));
+      if (![1, 2].includes(stored?.version) || !stored.encryptedToken || typeof stored.encryptedToken !== "string") return "";
+      pending = stored;
+      // A new ad-hoc Mac build may trigger a system prompt even on an availability check.
+      if (platform !== "darwin" || (installationId && stored.installationId === installationId)) unlock();
+    } catch { return ""; }
+    return memoryToken;
+  }
 
   return {
-    securityStatus() {
-      return securePersistence()
-        ? { persistence: "os-encrypted", warning: "" }
-        : { persistence: "memory-only", warning: MEMORY_ONLY_WARNING };
-    },
-    saveToken(token, scopeKey = "") {
-      memoryToken = typeof token === "string" ? token : "";
+    securityStatus,
+    saveToken(token, scopeKey = "", remember = true) {
+      if (!token || typeof token !== "string") throw new TypeError("Bearer token must be a non-empty string.");
+      checked = true;
+      pending = null;
+      memoryToken = token;
       memoryScopeKey = String(scopeKey || "");
-      if (!memoryToken) throw new TypeError("Bearer token must be a non-empty string.");
-      if (!securePersistence()) {
+      memoryOnly = true;
+      let encryptedToken;
+      try {
+        if (remember && !denied && canPersistSecurely(safeStorage, platform)) {
+          encryptedToken = safeStorage.encryptString(token).toString("base64");
+        }
+      } catch { denied = true; }
+      if (encryptedToken) {
+        atomicWriteJson(fs, filePath, { version: 2, encryptedToken, scopeKey: memoryScopeKey, installationId });
+        memoryOnly = false;
+      } else {
         fs.rmSync(filePath, { force: true });
         fs.rmSync(`${filePath}.bak`, { force: true });
-        return { persistence: "memory-only", warning: MEMORY_ONLY_WARNING };
       }
-      const encryptedToken = safeStorage.encryptString(memoryToken).toString("base64");
-      atomicWriteJson(fs, filePath, { version: 2, encryptedToken, scopeKey: memoryScopeKey });
-      return { persistence: "os-encrypted", warning: "" };
+      return securityStatus();
     },
-    loadToken() {
-      if (memoryToken) return memoryToken;
-      if (!securePersistence()) return "";
-      try {
-        const stored = JSON.parse(fs.readFileSync(filePath, "utf8"));
-        if (![1, 2].includes(stored?.version) || typeof stored.encryptedToken !== "string") return "";
-        memoryToken = safeStorage.decryptString(Buffer.from(stored.encryptedToken, "base64"));
-        memoryScopeKey = stored.version === 2 ? String(stored.scopeKey || "") : "";
-        return memoryToken;
-      } catch {
-        return "";
-      }
-    },
-    clearToken() {
-      memoryToken = "";
-      memoryScopeKey = "";
-      fs.rmSync(filePath, { force: true });
-      fs.rmSync(`${filePath}.bak`, { force: true });
-    },
+    loadToken,
+    unlock,
+    clearToken,
     scopeKey() {
-      this.loadToken();
+      loadToken();
       return memoryScopeKey;
     },
   };
@@ -758,7 +803,7 @@ function createDesktopSyncService({
     credentialStore.clearToken();
     const account = { gatewayUrl, username: String(payload?.user?.username || input.username || "").trim() };
     const scopeKey = typeof stateStore.scopeKeyFor === "function" ? stateStore.scopeKeyFor(account) : "";
-    const credentialStatus = credentialStore.saveToken(token, scopeKey);
+    const credentialStatus = credentialStore.saveToken(token, scopeKey, input.remember !== false);
     if (typeof stateStore.activateScope === "function") stateStore.activateScope(account);
     else stateStore.update({ ...account, cursor: 0 });
     return publicAuthPayload(payload, credentialStatus);

@@ -1,6 +1,5 @@
 const { app, BrowserWindow, ipcMain, dialog, safeStorage, Tray, Menu, Notification, nativeImage, powerMonitor, shell, net } = require("electron");
 const fs = require("fs");
-const http = require("http");
 const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
@@ -17,6 +16,7 @@ const {
   createStateStore,
 } = require("./renderer/desktop-sync-service");
 const { importLocalImage, writeBufferAtomically } = require("./renderer/local-image-import");
+const { waitForTurnstileCallback } = require("./renderer/turnstile-callback-server");
 const {
   RELEASES_API_URL,
   RELEASES_ATOM_URL,
@@ -52,10 +52,19 @@ function cleanTestUserDataPath(value, testMode, productionPath) {
 }
 
 const syncUserDataPath = app.getPath("userData");
+// A hint for avoiding interactive Keychain reads after reinstall, never an auth check.
+function macInstallationId() {
+  if (process.platform !== "darwin") return "";
+  try {
+    const stat = fs.statSync(process.execPath);
+    return [app.getVersion(), stat.dev, stat.ino, stat.mtimeMs].join("-");
+  } catch { return ""; }
+}
 const syncCredentialStore = createCredentialStore({
   fs,
   filePath: path.join(syncUserDataPath, "sync-credentials.json"),
   safeStorage,
+  installationId: macInstallationId(),
 });
 const syncStateStore = createStateStore({
   fs,
@@ -313,76 +322,29 @@ function normalizeExternalGatewayUrl(value) {
   return url;
 }
 
-function turnstileCallbackPage(message) {
-  return `<!doctype html><meta charset="utf-8"><title>DeepStudy 安全验证</title><body style="font-family:system-ui,sans-serif;padding:32px;line-height:1.7"><h1>DeepStudy 安全验证</h1><p>${message}</p><p>现在可以关闭这个浏览器窗口，回到 DeepStudy。</p></body>`;
-}
+const pendingVerifications = new WeakMap();
 
-function openExternalTurnstileVerification(input = {}) {
+async function openExternalTurnstileVerification(sender, input = {}) {
   const gatewayUrl = normalizeExternalGatewayUrl(input.gatewayUrl);
   const action = cleanString(input.action || "sign-in");
   if (!TURNSTILE_ACTIONS.has(action)) throw new Error("人机验证动作无效。");
-  const state = crypto.randomUUID();
-
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    let timeout = null;
-    const server = http.createServer((request, response) => {
-      const requestUrl = new URL(request.url || "/", "http://127.0.0.1");
-      if (requestUrl.pathname !== "/callback") {
-        response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-        response.end("Not found");
-        return;
-      }
-      if (requestUrl.searchParams.get("state") !== state) {
-        response.writeHead(400, { "content-type": "text/html; charset=utf-8" });
-        response.end(turnstileCallbackPage("验证状态不匹配，请回到 DeepStudy 重新打开浏览器验证。"));
-        settle(reject, new Error("人机验证状态不匹配。"));
-        return;
-      }
-      const error = requestUrl.searchParams.get("error");
-      if (error) {
-        response.writeHead(400, { "content-type": "text/html; charset=utf-8" });
-        response.end(turnstileCallbackPage("人机验证失败，请回到 DeepStudy 重新尝试。"));
-        settle(reject, new Error(error));
-        return;
-      }
-      const token = cleanString(requestUrl.searchParams.get("token"));
-      if (!token) {
-        response.writeHead(400, { "content-type": "text/html; charset=utf-8" });
-        response.end(turnstileCallbackPage("没有收到验证结果，请回到 DeepStudy 重新尝试。"));
-        settle(reject, new Error("没有收到人机验证结果。"));
-        return;
-      }
-      response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      response.end(turnstileCallbackPage("验证完成。"));
-      settle(resolve, token);
+  pendingVerifications.get(sender)?.abort();
+  const controller = new AbortController();
+  pendingVerifications.set(sender, controller);
+  const cancel = () => controller.abort();
+  sender.once("destroyed", cancel);
+  try {
+    return await waitForTurnstileCallback({
+      gatewayUrl,
+      action,
+      openExternal: (url) => shell.openExternal(url),
+      timeoutMs: TURNSTILE_VERIFY_TIMEOUT_MS,
+      signal: controller.signal,
     });
-
-    function settle(done, value) {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeout);
-      server.close(() => done(value));
-    }
-
-    server.once("error", (error) => settle(reject, error));
-    server.listen(0, "127.0.0.1", async () => {
-      const address = server.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      const callback = new URL(`http://127.0.0.1:${port}/callback`);
-      callback.searchParams.set("state", state);
-      const verifyUrl = new URL("/v1/turnstile/desktop", gatewayUrl);
-      verifyUrl.searchParams.set("action", action);
-      verifyUrl.searchParams.set("state", state);
-      verifyUrl.searchParams.set("callback", callback.toString());
-      timeout = setTimeout(() => settle(reject, new Error("人机验证已超时，请重新打开浏览器验证。")), TURNSTILE_VERIFY_TIMEOUT_MS);
-      try {
-        await shell.openExternal(verifyUrl.toString());
-      } catch (error) {
-        settle(reject, error);
-      }
-    });
-  });
+  } finally {
+    sender.off("destroyed", cancel);
+    if (pendingVerifications.get(sender) === controller) pendingVerifications.delete(sender);
+  }
 }
 
 async function fetchJson(url) {
@@ -874,7 +836,7 @@ function readRawStoredSettings(scope = "planner") {
   }
 }
 
-function readPlannerSettings(scope = "planner") {
+function readPlannerSettings(scope = "planner", readKey = decryptApiKey) {
   const stored = readRawStoredSettings(scope);
   const otherScope = scope === "long-tasks" ? "planner" : "long-tasks";
   const otherStored = readRawStoredSettings(otherScope);
@@ -884,7 +846,7 @@ function readPlannerSettings(scope = "planner") {
       label: cleanString(profile.label, cleanString(profile.model, "API 配置")),
       baseUrl: cleanString(profile.baseUrl),
       model: cleanString(profile.model),
-      apiKey: decryptApiKey(profile.apiKeyEncrypted),
+      apiKey: readKey(profile.apiKeyEncrypted),
     }))
     .filter((profile) => profile.id && profile.baseUrl && profile.model);
   let apiProfiles = (Array.isArray(stored.apiProfiles)
@@ -896,7 +858,7 @@ function readPlannerSettings(scope = "planner") {
       label: cleanString(profile.label, cleanString(profile.model, "API 配置")),
       baseUrl: cleanString(profile.baseUrl),
       model: cleanString(profile.model),
-      apiKey: decryptApiKey(profile.apiKeyEncrypted),
+      apiKey: readKey(profile.apiKeyEncrypted),
     }))
     .filter((profile) => profile.id && profile.baseUrl && profile.model);
   if (!apiProfiles.length && stored.api?.model && stored.apiKeyEncrypted) {
@@ -909,7 +871,7 @@ function readPlannerSettings(scope = "planner") {
           DEFAULT_PLANNER_SETTINGS.api.baseUrl,
         ),
         model: cleanString(stored.api.model),
-        apiKey: decryptApiKey(stored.apiKeyEncrypted),
+        apiKey: readKey(stored.apiKeyEncrypted),
       },
     ];
   }
@@ -933,14 +895,19 @@ function readPlannerSettings(scope = "planner") {
           DEFAULT_PLANNER_SETTINGS.api.baseUrl,
         ),
       model: activeProfile?.model || cleanString(stored.api?.model),
-      apiKey: activeProfile?.apiKey || decryptApiKey(stored.apiKeyEncrypted),
+      apiKey: activeProfile?.apiKey || readKey(stored.apiKeyEncrypted),
     },
     apiProfiles,
     activeApiProfileId: activeProfile?.id || "",
   };
 }
 
-function publicPlannerSettings(settings = readPlannerSettings()) {
+function plannerMetadata(scope) {
+  // The renderer only needs hasApiKey when loading preferences.
+  return publicPlannerSettings(readPlannerSettings(scope, Boolean));
+}
+
+function publicPlannerSettings(settings) {
   return {
     mode: settings.mode,
     systemPrompt: settings.systemPrompt,
@@ -1380,7 +1347,7 @@ ipcMain.handle("long-tasks:apply-operations", (_event, operations) => {
   return writeLongTasks(tasks);
 });
 ipcMain.handle("long-tasks:chat", (_event, payload) => proposeLongTaskOperations(payload));
-ipcMain.handle("long-tasks:get-config", () => publicPlannerSettings(readPlannerSettings("long-tasks")));
+ipcMain.handle("long-tasks:get-config", () => plannerMetadata("long-tasks"));
 ipcMain.handle("long-tasks:save-config", (_event, settings) => savePlannerSettings(settings, "long-tasks"));
 ipcMain.handle("long-tasks:delete-api-profile", (_event, profileId) => deleteApiProfile(profileId, "long-tasks"));
 ipcMain.handle("long-tasks:set-drag-payload", (_event, payload = {}) => {
@@ -1414,12 +1381,14 @@ ipcMain.handle("long-tasks:move-to-daily-plan", (_event, payload = {}) => {
 ipcMain.handle("reminders:acknowledge", acknowledgeReminders);
 
 handleSyncIpc("sync:config", (_event, input) => desktopSyncService.config(input));
-handleSyncIpc("sync:turnstile-verify", (_event, input) => openExternalTurnstileVerification(input));
+handleSyncIpc("sync:turnstile-verify", (event, input) => openExternalTurnstileVerification(event.sender, input));
+handleSyncIpc("sync:turnstile-cancel", (event) => pendingVerifications.get(event.sender)?.abort());
 handleSyncIpc("sync:auth-register", (_event, input) => desktopSyncService.register(input));
 handleSyncIpc("sync:auth-sign-in", (_event, input) => desktopSyncService.signIn(input));
 handleSyncIpc("sync:auth-recover", (_event, input) => desktopSyncService.recover(input));
 handleSyncIpc("sync:auth-sign-out", () => desktopSyncService.signOut());
 handleSyncIpc("sync:session", () => desktopSyncService.session());
+handleSyncIpc("sync:unlock", () => syncCredentialStore.unlock());
 handleSyncIpc("sync:status", () => desktopSyncService.status());
 handleSyncIpc("sync:device-register", (_event, input, expected) => desktopSyncService.registerDevice(input, expected));
 handleSyncIpc("sync:snapshot-capture-long-tasks", () => legacyBackupStore.captureLongTasks());
@@ -1504,7 +1473,7 @@ ipcMain.handle("window:get-always-on-top", (event) => {
 		return false;
 	});
 
-ipcMain.handle("planner:get-config", () => publicPlannerSettings());
+ipcMain.handle("planner:get-config", () => plannerMetadata("planner"));
 ipcMain.handle("app:get-preferences", () => readAppPreferences());
 ipcMain.handle("app:save-preferences", (_event, preferences) => saveAppPreferences(preferences));
 ipcMain.handle("app:test-api-config", (_event, input) => testApiConfiguration(input));

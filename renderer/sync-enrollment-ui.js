@@ -2,6 +2,8 @@
   if (!window.electronAPI || !window.DeepStudyLegacySync || !window.DeepStudySyncEnrollment) return;
 
   const byId = (id) => document.getElementById(id);
+  const remember = byId("sync-remember");
+  byId("sync-remember-option").hidden = !/Mac/i.test(navigator.platform);
   const modal = byId("sync-modal");
   const status = byId("sync-status");
   const automaticStatus = byId("sync-auto-status");
@@ -24,6 +26,7 @@
   const sessionBadge = byId("sync-session-badge");
   const turnstileStatus = byId("sync-turnstile-status");
   const turnstileOpen = byId("sync-turnstile-open");
+  const turnstileCancel = byId("sync-turnstile-cancel");
   const ACCOUNT_TURNSTILE_ACTION = "account-sync";
   let profileOperation = Promise.resolve();
   let profileTransitioning = false;
@@ -290,6 +293,7 @@
   }
 
   function scheduleGatewayConfigLoad() {
+    cancelVerification();
     gatewayConfigRequest++;
     gatewayConfig.turnstileSiteKey = "";
     rememberTurnstileToken("");
@@ -306,6 +310,7 @@
       gatewayUrl: byId("sync-gateway-url").value.trim(),
       username: byId("sync-username").value.trim(),
       password: byId("sync-password").value,
+      remember: remember.checked,
       turnstileToken,
     };
   }
@@ -347,8 +352,19 @@
     }
   }
 
+  function renderCredentialState(local) {
+    const locked = local.credentialStorage?.persistence === "locked";
+    byId("sync-locked").hidden = !locked;
+    byId("sync-restore-panel").hidden = !locked;
+    if (local.credentialStorage?.accessDenied) {
+      remember.checked = false;
+      remember.disabled = true;
+    }
+  }
+
   async function refreshStatus() {
     const local = await controller.status();
+    renderCredentialState(local);
     renderConflictCount(local.blockedConflictCount);
     byId("sync-gateway-url").value ||= local.gatewayUrl || "";
     byId("sync-username").value ||= local.username || "";
@@ -591,42 +607,76 @@
     }
   }
 
+  byId("sync-unlock").addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await runAuthTransition(() => window.electronAPI.syncUnlock());
+      await refreshStatus();
+      if (!manageSection.hidden) await refreshConflicts();
+    } catch (error) {
+      setStatus(formatSyncError(error), true);
+    } finally {
+      button.disabled = false;
+    }
+  });
   byId("sync-account-open").addEventListener("click", async () => {
     modal.hidden = false;
     await refreshStatus();
     await loadGatewayConfig();
     if (!manageSection.hidden) await refreshConflicts();
   });
-  byId("sync-close").addEventListener("click", () => { if (mayCloseRecoveryNotice()) modal.hidden = true; });
+  byId("sync-close").addEventListener("click", () => {
+    if (!mayCloseRecoveryNotice()) return;
+    cancelVerification();
+    modal.hidden = true;
+  });
   byId("sync-gateway-url").addEventListener("input", scheduleGatewayConfigLoad);
-  let verificationPending = false;
+  let verificationPending = null;
+  function cancelVerification() {
+    if (!verificationPending || verificationPending.cancelled) return;
+    verificationPending.cancelled = true;
+    void window.electronAPI.syncTurnstileCancel().catch((error) => setStatus(formatSyncError(error), true));
+  }
+  turnstileCancel.addEventListener("click", cancelVerification);
+
   async function verifyInBrowser() {
     if (verificationPending) throw new Error("请先完成已打开的浏览器验证。");
     if (!gatewayConfig.turnstileSiteKey) throw new Error("安全配置尚未就绪，请检查同步地址和网络后重试。");
     const request = gatewayConfigRequest;
-    verificationPending = true;
+    const attempt = { cancelled: false };
+    verificationPending = attempt;
+    const waitingButtons = ["sync-sign-in", "sync-register", "sync-recover", "sync-unlock"]
+      .map(byId).filter((button) => !button.disabled);
+    waitingButtons.forEach((button) => { button.disabled = true; });
+    turnstileOpen.hidden = true;
+    turnstileCancel.hidden = false;
     rememberTurnstileToken("");
-    setTurnstileStatus("请在浏览器中完成人机验证。");
+    setTurnstileStatus("请等浏览器显示“现在可以关闭这个浏览器窗口”后再关闭页面。");
+    setStatus("等待浏览器返回验证结果，最多 2 分钟。若已提前关页，可取消验证后重试。");
     try {
       const token = await window.electronAPI.syncTurnstileVerify({
         gatewayUrl: byId("sync-gateway-url").value.trim(),
         action: turnstileAction,
       });
-      if (request !== gatewayConfigRequest || modal.hidden) throw new Error("验证已取消，请重新登录。");
+      if (attempt.cancelled || request !== gatewayConfigRequest || modal.hidden) throw new Error("验证已取消，请重新登录。");
       if (!token) throw new Error("未收到验证结果，请重试。");
       rememberTurnstileToken(token);
       setTurnstileStatus("人机验证已完成，可以继续操作。");
       return token;
     } catch (error) {
-      if (request === gatewayConfigRequest) setTurnstileStatus("验证未完成，请重试。", true);
+      if (request === gatewayConfigRequest) setTurnstileStatus(formatSyncError(error), true);
       throw error;
     } finally {
-      verificationPending = false;
+      verificationPending = null;
+      turnstileOpen.hidden = false;
+      turnstileCancel.hidden = true;
+      waitingButtons.forEach((button) => { button.disabled = false; });
     }
   }
 
   turnstileOpen?.addEventListener("click", (event) => {
-    void action(event.currentTarget, verifyInBrowser, "浏览器验证完成。");
+    void action(event.currentTarget, verifyInBrowser, "验证已完成。请点击登录、注册或重设密码继续。");
   });
   recoverySaved.addEventListener("change", () => {
     if (recoverySaved.checked) setStatus("恢复码已确认保存。请妥善保管，它只显示这一次。");
@@ -788,6 +838,7 @@
     }
   });
   void controller.status().then(async (state) => {
+    renderCredentialState(state);
     if (state.signedIn && state.enrollmentComplete) {
       continuousSync.start();
       await refreshStatus();

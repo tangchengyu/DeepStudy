@@ -53,10 +53,12 @@ test("desktop sync exposes only named enrollment and synchronization IPC channel
 });
 
 test("desktop Turnstile browser verification uses a loopback callback and external browser only", () => {
-  assert.match(main, /createServer\(/);
-  assert.match(main, /127\.0\.0\.1/);
-  assert.match(main, /shell\.openExternal/);
-  assert.match(main, /\/v1\/turnstile\/desktop/);
+  const callbackServer = fs.readFileSync(path.join(root, "renderer", "turnstile-callback-server.js"), "utf8");
+  assert.match(main, /require\("\.\/renderer\/turnstile-callback-server"\)/);
+  assert.match(callbackServer, /createServer\(/);
+  assert.match(callbackServer, /listen\(0, "127\.0\.0\.1"/);
+  assert.match(callbackServer, /\/v1\/turnstile\/desktop/);
+  assert.match(main, /openExternal: \(url\) => shell\.openExternal\(url\)/);
   assert.match(main, /sync:turnstile-verify/);
   assert.doesNotMatch(preload, /sync:request|gateway:fetch/i);
 });
