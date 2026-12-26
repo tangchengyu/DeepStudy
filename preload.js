@@ -5,6 +5,18 @@ const electronAPI = {
   getAlwaysOnTop: () => ipcRenderer.invoke("window:get-always-on-top"),
   autoMinimize: () => ipcRenderer.invoke("window:auto-minimize"),
   autoRestore: () => ipcRenderer.invoke("window:auto-restore"),
+  openFocusBall: (state) => ipcRenderer.invoke("ball:open", state),
+  updateFocusBall: (state) => ipcRenderer.send("ball:update", state),
+  onFocusBallActiveChanged: (callback) => {
+    const listener = (_event, active) => callback(active);
+    ipcRenderer.on("ball:active-changed", listener);
+    return () => ipcRenderer.removeListener("ball:active-changed", listener);
+  },
+  onFocusBallAcknowledged: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on("ball:acknowledged", listener);
+    return () => ipcRenderer.removeListener("ball:acknowledged", listener);
+  },
   getPlannerConfig: () => ipcRenderer.invoke("planner:get-config"),
   savePlannerConfig: (settings) =>
     ipcRenderer.invoke("planner:save-config", settings),

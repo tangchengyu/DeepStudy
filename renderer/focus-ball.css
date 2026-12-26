@@ -1,0 +1,177 @@
+/* Sizes here must match ORB_SIZE, PILL_WIDTH and PILL_HEIGHT in focus-ball-core.js. */
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+[hidden] {
+  display: none !important;
+}
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#ball {
+  --edge: #5f9c3c;
+  --light: #f1f8ea;
+  --fill: #bfe0a4;
+  --ink: #1d3d0e;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 64px;
+  height: 64px;
+  transform: translate(-50%, -50%);
+}
+#ball[data-tone="maintenance"] {
+  --edge: #dd9a1c;
+  --light: #fef7e4;
+  --fill: #fbd57e;
+  --ink: #4a2c02;
+}
+#ball[data-tone="box"],
+#ball[data-tone="rest"] {
+  --edge: #17a2ad;
+  --light: #e6f8f9;
+  --fill: #97dfe4;
+  --ink: #06393e;
+}
+#ball[data-tone="wim"] {
+  --edge: #d9504f;
+  --light: #fdeeee;
+  --fill: #f6b7b6;
+  --ink: #551414;
+}
+.orb {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  padding: 0;
+  border: 2px solid var(--edge);
+  border-radius: 50%;
+  background: var(--light);
+  color: var(--ink);
+  font: inherit;
+  cursor: grab;
+  outline: none;
+}
+.orb:active {
+  cursor: grabbing;
+}
+.level {
+  position: absolute;
+  inset: auto 0 0;
+  height: 100%;
+  background: var(--fill);
+  transform: scaleY(0);
+  transform-origin: bottom;
+  transition: transform 0.3s linear;
+}
+.time {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.time.long {
+  font-size: 13px;
+}
+.music {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--edge);
+  pointer-events: none;
+}
+#ball[data-side="right"][data-expanded="true"] .music {
+  right: auto;
+  left: -5px;
+}
+.music svg {
+  width: 13px;
+  height: 13px;
+  fill: #fff;
+  stroke: #fff;
+  stroke-width: 2;
+}
+.music path {
+  fill: none;
+}
+.pill {
+  position: absolute;
+  top: 9px;
+  left: 32px;
+  display: flex;
+  align-items: center;
+  width: 248px;
+  height: 46px;
+  padding: 0 20px 0 44px;
+  border: 1px solid var(--edge);
+  border-radius: 0 23px 23px 0;
+  background: #fffdf9;
+  color: #30433b;
+  font-size: 14px;
+  opacity: 0;
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path 0.16s ease-out, opacity 0.16s ease-out;
+}
+.pill span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#ball[data-side="left"] .pill {
+  right: 32px;
+  left: auto;
+  padding: 0 44px 0 20px;
+  border-radius: 23px 0 0 23px;
+  clip-path: inset(0 0 0 100%);
+}
+#ball[data-expanded="true"] .pill {
+  opacity: 1;
+  clip-path: inset(0);
+}
+#ball[data-paused="true"] .level {
+  opacity: 0.35;
+}
+#ball[data-paused="true"] .orb {
+  border-color: color-mix(in srgb, var(--edge) 45%, white);
+}
+#ball[data-alert="true"] .orb {
+  animation: ball-flash 1s ease-in-out infinite;
+}
+@keyframes ball-flash {
+  0%,
+  100% {
+    background: var(--edge);
+    color: #fff;
+  }
+  50% {
+    background: var(--light);
+    color: var(--ink);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .level,
+  .pill {
+    transition: none;
+  }
+  #ball[data-alert="true"] .orb {
+    animation-duration: 3s;
+  }
+}

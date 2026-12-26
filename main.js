@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, safeStorage, Tray, Menu, Notification, nativeImage, powerMonitor, shell, net } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, safeStorage, Tray, Menu, Notification, nativeImage, powerMonitor, screen, shell, net } = require("electron");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -15,6 +15,7 @@ const {
   createLegacyBackupStore,
   createStateStore,
 } = require("./renderer/desktop-sync-service");
+const { createFocusBall } = require("./renderer/focus-ball-window");
 const { importLocalImage, writeBufferAtomically } = require("./renderer/local-image-import");
 const { waitForTurnstileCallback } = require("./renderer/turnstile-callback-server");
 const {
@@ -157,12 +158,18 @@ let mainWindow;
 let longTasksWindow;
 let tray;
 let quitting = false;
+let focusBall;
 let dailyPlanSnapshot = { date: "", tasks: [] };
 let pendingReminderIds = new Set();
 let currentLongTaskDrag = null;
 let _minimizedByCode = false;
 const DEFAULT_WINDOW_WIDTH = 1180;
 const DEFAULT_WINDOW_HEIGHT = 780;
+// With fractional display scaling on Windows, the card view is a few pixels larger than
+// the minimum size, and changes again when it moves to a display with another scale.
+const CARD_SIZE_TOLERANCE = 8;
+// Crossing displays also reports a wrong size for a moment before the window is rescaled.
+const CARD_RESIZE_SETTLE_MS = 150;
 const timerWindows = new Map(); // keyed by mode: "stopwatch" | "countdown"
 
 function isTimerWindow(win) {
@@ -170,6 +177,13 @@ function isTimerWindow(win) {
     if (tw === win) return true;
   }
   return false;
+}
+
+// "normal" is the ordinary window level on macOS: the window would not float at all
+// and isAlwaysOnTop() would keep reporting false, so it could never be switched off.
+function alwaysOnTopLevel(win) {
+  if (process.platform === "darwin") return isTimerWindow(win) ? "torn-off-menu" : "floating";
+  return isTimerWindow(win) ? "floating" : "normal";
 }
 
 function windowIcon() {
@@ -218,16 +232,24 @@ function createWindow() {
     event.preventDefault();
     mainWindow.hide();
   });
+  mainWindow.on("show", closeFocusBall);
+  let resizeTimer = null;
   mainWindow.on("resize", () => {
     // Guard: don't react when resize is triggered by autoMinimize
     if (_minimizedByCode) return;
-    const [w, h] = mainWindow.getSize();
-    const [minW, minH] = [mainWindow.getMinimumSize()[0], mainWindow.getMinimumSize()[1]];
-    if (w > minW || h > minH) {
-      mainWindow.webContents.send("window:minimized-changed", false);
-    }
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(leaveCardViewIfEnlarged, CARD_RESIZE_SETTLE_MS);
   });
   return mainWindow;
+}
+
+function leaveCardViewIfEnlarged() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const [w, h] = mainWindow.getSize();
+  const [minW, minH] = mainWindow.getMinimumSize();
+  if (w > minW + CARD_SIZE_TOLERANCE || h > minH + CARD_SIZE_TOLERANCE) {
+    sendToMainWindow("window:minimized-changed", false);
+  }
 }
 
 function showWhenReady(window, fallbackMs = 5000) {
@@ -276,6 +298,59 @@ function bringMainWindowToFront() {
     mainWindow.focus();
     return mainWindow;
   });
+}
+
+function focusBallPositionPath() {
+  return path.join(app.getPath("userData"), "focus-ball.json");
+}
+
+function readFocusBallPosition() {
+  try {
+    return JSON.parse(fs.readFileSync(focusBallPositionPath(), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function writeFocusBallPosition(position) {
+  try {
+    fs.writeFileSync(focusBallPositionPath(), JSON.stringify(position), "utf8");
+  } catch (error) {
+    console.warn("Unable to remember the focus ball position:", error);
+  }
+}
+
+function sendToMainWindow(channel, ...args) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args);
+}
+
+function getFocusBall() {
+  focusBall ||= createFocusBall({
+    BrowserWindow,
+    screen,
+    ipcMain,
+    readPosition: readFocusBallPosition,
+    writePosition: writeFocusBallPosition,
+    onOpenCard: showMainWindow,
+    onAcknowledge: () => sendToMainWindow("ball:acknowledged"),
+  });
+  return focusBall;
+}
+
+function closeFocusBall() {
+  if (!focusBall?.isVisible()) return;
+  focusBall.hide();
+  sendToMainWindow("ball:active-changed", false);
+}
+
+async function openFocusBall(state) {
+  if (!mainWindow || mainWindow.isDestroyed()) return false;
+  const ball = getFocusBall();
+  ball.update(state);
+  if (!await ball.show()) return false;
+  mainWindow.hide();
+  sendToMainWindow("ball:active-changed", true);
+  return true;
 }
 
 function trayImage(alerting = false) {
@@ -1432,8 +1507,7 @@ ipcMain.handle("window:toggle-always-on-top", (event) => {
     const current = targetWindow.isAlwaysOnTop();
     // Timer windows (秒表/倒计时) get higher priority level,
     // so they can stay on top above the main DeepStudy window
-    const level = isTimerWindow(targetWindow) ? "floating" : "normal";
-    targetWindow.setAlwaysOnTop(!current, level);
+    targetWindow.setAlwaysOnTop(!current, alwaysOnTopLevel(targetWindow));
     return !current;
   }
   return false;
@@ -1472,6 +1546,13 @@ ipcMain.handle("window:get-always-on-top", (event) => {
 		}
 		return false;
 	});
+
+ipcMain.handle("ball:open", (event, state) =>
+  event.sender === mainWindow?.webContents ? openFocusBall(state) : false,
+);
+ipcMain.on("ball:update", (event, state) => {
+  if (event.sender === mainWindow?.webContents) focusBall?.update(state);
+});
 
 ipcMain.handle("planner:get-config", () => plannerMetadata("planner"));
 ipcMain.handle("app:get-preferences", () => readAppPreferences());
@@ -1533,6 +1614,7 @@ ipcMain.handle("window:open-timer", (_event, mode) => {
   });
   timerWindow.setMenuBarVisibility(false);
   timerWindows.set(mode, timerWindow);
+  timerWindow.setAlwaysOnTop(true, alwaysOnTopLevel(timerWindow));
   attachWindowLoadDiagnostics(timerWindow, "Timer window");
   showWhenReady(timerWindow, 3000);
   timerWindow.on("closed", () => {
