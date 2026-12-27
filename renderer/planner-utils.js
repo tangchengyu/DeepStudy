@@ -151,6 +151,17 @@
     return [manualContent, block].filter(Boolean).join("\n\n");
   }
 
+  /** The completed tasks listed in a reflection, in the order they are written there. */
+  function completedTasksInReflection(content) {
+    return String(content || "")
+      .split(REFLECTION_AUTO_START)
+      .slice(1)
+      .filter((part) => part.includes(REFLECTION_AUTO_END))
+      .flatMap((part) => part.split(REFLECTION_AUTO_END)[0].split("\n"))
+      .map((line) => line.replace(/^\s*-\s*/, "").trim())
+      .filter(Boolean);
+  }
+
   function buildAuditSegments(sums) {
     const categories = ["core", "maintenance", "rest", "distraction"];
     const used = categories.reduce(
@@ -536,6 +547,7 @@
     getApiModelPreset,
     matchApiModelPreset,
     mergeCompletedTasksIntoReflection,
+    completedTasksInReflection,
     fallbackPlanItemsFromText,
     parsePlanItems,
     sanitizeChatHistory,

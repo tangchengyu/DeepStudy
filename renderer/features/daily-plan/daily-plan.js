@@ -3,7 +3,7 @@
 /**
  * Creates the plan and connects its controls.
  * @param {object} deps
- * @param {{ syncCompletedTasks(tasks: object[]): void }} deps.Reflections Receives completed tasks.
+ * @param {{ syncCompletedTasks(tasks: object[], undoneText?: string): void }} deps.Reflections Receives completed tasks.
  * @returns {{
  *   addTasks(items: string|object|Array<string|object>, options?: { confirmSimilar?: boolean, limitPriority?: boolean }): object[],
  *   getTasks(): object[],
@@ -186,7 +186,7 @@ function createDailyPlan({ Reflections }) {
           task.completedAt = check.checked ? Date.now() : null;
           save();
           render();
-          Reflections.syncCompletedTasks(state.tasks);
+          Reflections.syncCompletedTasks(state.tasks, task.done ? "" : task.text);
         });
         const span = document.createElement("span");
         if (task.priority) {

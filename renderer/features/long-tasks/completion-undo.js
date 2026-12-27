@@ -4,7 +4,7 @@
  * Adds the hidden button to the page.
  * @param {object} deps
  * @param {object} deps.api window.electronAPI.
- * @returns {{ showLongUndo(task: object): void }} Offers the undo for ten seconds. A failed undo is shown in an alert.
+ * @returns {{ showLongUndo(task: object): void, refreshLanguage(): void }} showLongUndo() offers the undo for ten seconds. A failed undo is shown in an alert.
  */
 function createCompletionUndo({ api }) {
   let undoTimer = null;
@@ -13,12 +13,15 @@ function createCompletionUndo({ api }) {
   undoButton.type = "button";
   undoButton.className = "long-undo-button";
   undoButton.hidden = true;
-  undoButton.textContent = tr("undoCompletion");
+  function refreshLanguage() {
+    undoButton.textContent = pendingUndoTask ? `${tr("undoCompletion")}：${pendingUndoTask.title}` : tr("undoCompletion");
+  }
+  refreshLanguage();
   document.body.append(undoButton);
   function showLongUndo(task) {
     pendingUndoTask = { ...task, status: "active", completedAt: null };
     undoButton.hidden = false;
-    undoButton.textContent = `${tr("undoCompletion")}：${task.title}`;
+    refreshLanguage();
     clearTimeout(undoTimer);
     undoTimer = setTimeout(() => {
       undoButton.hidden = true;
@@ -38,5 +41,5 @@ function createCompletionUndo({ api }) {
       alert(error.message);
     }
   });
-  return { showLongUndo };
+  return { showLongUndo, refreshLanguage };
 }

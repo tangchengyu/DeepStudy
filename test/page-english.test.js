@@ -44,6 +44,45 @@ test("both windows have no Chinese text, tooltip or reader label in English", as
   assert.equal(board.document.title, "Long Task Board");
 });
 
+test("the open view of the long-task window follows a language switch", async () => {
+  const reminder = { kind: "weekly", at: null, time: "09:00", weekdays: [1, 3], enabled: true, lastTriggeredAt: null };
+  const page = await openLongTasksPage({ tasks: [longTask("a", { title: "x", notes: "n", reminder })] });
+  // The other views are drawn again when they open.
+  const open = () => ["#quadrant-board-view", "#quadrant-list-view", "#task-detail-view"].map(page.$).find((view) => !view.hidden);
+  const read = () => texts(open());
+  const follows = async (view) => {
+    const before = read();
+    await page.emit("onAppPreferencesChanged", { language: "en-US" });
+    assert.deepEqual(chineseIn(open()), [], view);
+    await page.emit("onAppPreferencesChanged", { language: "zh-CN" });
+    assert.deepEqual(read(), before, view);
+  };
+  await follows("board");
+  await page.click('[data-open-quadrant="important-urgent"]');
+  await follows("quadrant");
+  await page.click("#quadrant-view-list .long-card-main");
+  await follows("task");
+  await page.type("#task-detail-title", "y");
+  await page.advance(600);
+  assert.equal(page.text("#task-detail-save-status"), "已自动保存");
+  await follows("saved task");
+  await page.type("#task-detail-title", " ");
+  await follows("task without a name");
+  assert.equal(page.$("#task-detail-title").value, " ");
+});
+
+test("a language switch keeps the note being written", async () => {
+  const page = await openLongTasksPage({ tasks: [longTask("a", { title: "x", notes: "n" })] });
+  await page.click(".long-task-card .long-card-main");
+  const line = page.$("#task-detail-notes .markdown-line");
+  await page.type("#task-detail-title", "半句");
+  await page.emit("onAppPreferencesChanged", { language: "en-US" });
+  assert.equal(page.$("#task-detail-title").value, "半句");
+  assert.equal(page.$("#task-detail-notes .markdown-line"), line);
+  await page.advance(600);
+  assert.equal(page.callsTo("saveLongTask").at(-1)[0].title, "半句");
+});
+
 test("the tutorial is English from the first step to the last", async () => {
   const page = await openIndexPage(english());
   await page.click("#settings-open-tutorial");

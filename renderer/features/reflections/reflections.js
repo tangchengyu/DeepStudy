@@ -5,12 +5,14 @@
  * @param {object} deps
  * @param {{ getTasks(): object[] }} deps.DailyPlan
  * @returns {{
- *   syncCompletedTasks(tasks: object[]): void,
+ *   syncCompletedTasks(tasks: object[], undoneText?: string): void,
  *   syncCompletedLongTask(task: object): void,
  *   removeCompletedLongTask(task: object): void,
  *   render(): void,
  *   reloadFromStorage(): void,
- * }} reloadFromStorage() keeps text the user has not saved yet.
+ * }} syncCompletedTasks() adds the completed tasks to today's reflection. Tasks listed there stay after
+ *   they have left the plan; only undoneText, a task that is no longer completed, is taken out.
+ *   reloadFromStorage() keeps text the user has not saved yet.
  */
 function createReflections({ DailyPlan }) {
   let items = readJSON(KEYS.reflections, []);
@@ -18,6 +20,7 @@ function createReflections({ DailyPlan }) {
   let completedLongReflectionTasks = [];
   // Until the long tasks are known, updating the list of completed tasks would remove them from it.
   let longTasksLoaded = false;
+  const undoneTexts = new Set();
   const input = $("#reflection-input");
 
   function migrateLegacyAutoBlock() {
@@ -25,6 +28,11 @@ function createReflections({ DailyPlan }) {
     items.forEach((item) => {
       if (["completed-task", "completed-task-summary"].includes(item.kind)) {
         migrated.push(item);
+        return;
+      }
+      // Today's list is still being written.
+      if (item.date === todayKey()) {
+        migrated.push({ ...item, kind: item.kind || "manual" });
         return;
       }
       const block = String(item.content || "").match(
@@ -71,17 +79,24 @@ function createReflections({ DailyPlan }) {
     });
   }
 
-  function syncCompletedTasks(tasks) {
+  function syncCompletedTasks(tasks, undoneText = "") {
+    if (undoneText) undoneTexts.add(undoneText.trim());
     if (!longTasksLoaded) return;
     completedLongReflectionTasks = completedLongReflectionTasks
       .filter((task) => todayKey(new Date(task.completedAt)) === todayKey());
+    const recordedTasks = items
+      .filter((item) => item.date === todayKey() && !item.kind?.startsWith("completed-task"))
+      .flatMap((item) => PlannerUtils.completedTasksInReflection(item.content))
+      .filter((text) => !undoneTexts.has(text))
+      .map((text, index) => ({ id: `recorded-${index}`, text, done: true, completedAt: index + 1 }));
+    undoneTexts.clear();
     const taskSource = [
       ...(Array.isArray(tasks) ? tasks : []),
       ...completedLongReflectionTasks,
     ];
     const next = PlannerUtils.syncCompletedTasksIntoReflection(
       items,
-      taskSource,
+      [...recordedTasks, ...taskSource],
       todayKey(),
       Date.now(),
       createId,
@@ -124,8 +139,6 @@ function createReflections({ DailyPlan }) {
     } catch (error) {
       console.warn("Reading completed long tasks failed:", error);
     }
-    // The migration takes today's completed tasks out and the update puts them back. Nothing may
-    // wait in between, or a sync could send the reflection without them.
     migrateLegacyAutoBlock();
     writeJSON(KEYS.reflections, items);
     longTasksLoaded = true;
@@ -158,7 +171,7 @@ function createReflections({ DailyPlan }) {
       })
       .filter(Boolean);
     writeJSON(KEYS.reflections, items);
-    syncCompletedTasks(DailyPlan.getTasks());
+    syncCompletedTasks(DailyPlan.getTasks(), task.title);
     render();
   }
   function reloadFromStorage() {

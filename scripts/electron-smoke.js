@@ -1,4 +1,6 @@
 const port = process.argv[2] || "9333";
+// Waits for a page to be drawn. A covered window may draw nothing, so the wait also ends by itself.
+const drawn = "new Promise(resolve => { requestAnimationFrame(() => requestAnimationFrame(resolve)); setTimeout(resolve, 300); })";
 
 async function targets() {
   const response = await fetch(`http://127.0.0.1:${port}/json`);
@@ -41,7 +43,7 @@ async function waitFor(predicate, timeout = 15000) {
 
 (async () => {
   const main = await waitFor(async () => (await targets()).find((target) => target.url.endsWith("renderer/index.html")));
-  await waitFor(async () => evaluate(main, `document.readyState !== 'loading' && Boolean(document.querySelector('#long-tasks-open')) && Boolean(document.querySelector('#app-settings-open'))`));
+  await waitFor(async () => evaluate(main, `document.readyState === 'complete' && Boolean(document.querySelector('#long-tasks-open')) && Boolean(document.querySelector('#app-settings-open'))`));
   // A new profile asks for the language first; the layer covers the page until it is answered.
   await waitFor(async () => evaluate(main, `(() => {
     const layer = document.querySelector('.language-choice-layer');
@@ -53,7 +55,7 @@ async function waitFor(predicate, timeout = 15000) {
     const originalSeen = localStorage.getItem(key);
     document.querySelector('.tutorial-close')?.click();
     window.DeepStudyTutorial.start();
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await ${drawn};
     const layer = document.querySelector('.tutorial-layer');
     const initial = {
       visible: !layer.hidden,
@@ -62,7 +64,7 @@ async function waitFor(predicate, timeout = 15000) {
     };
     for (let i = 0; i < 20 && document.querySelector('.tutorial-title')?.textContent.trim() !== '捕捉干扰，不跟着它走'; i += 1) {
       document.querySelector('.tutorial-next').click();
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      await ${drawn};
     }
     const shortcutStep = {
       title: document.querySelector('.tutorial-title')?.textContent.trim(),
@@ -129,7 +131,7 @@ async function waitFor(predicate, timeout = 15000) {
     document.querySelector('#reset-plan').click();
     const opened = !document.querySelector('#reset-confirm-modal').hidden;
     document.querySelector('#reset-confirm-cancel').click();
-    await new Promise(resolve => requestAnimationFrame(resolve));
+    await ${drawn};
     smokeItem?.querySelector('.task-remove')?.click();
     return {
       opened,
@@ -184,7 +186,7 @@ async function waitFor(predicate, timeout = 15000) {
     const popover = document.querySelector('#noise-popover');
     if (!popover.hidden) document.querySelector('#noise-menu-button').click();
     document.querySelector('#noise-menu-button').click();
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await ${drawn};
     const rect = popover.getBoundingClientRect();
     const hit = document.elementFromPoint(rect.left + Math.min(20, rect.width / 2), rect.top + Math.min(20, rect.height / 2));
     const state = {
@@ -254,7 +256,7 @@ async function waitFor(predicate, timeout = 15000) {
   const stopwatchState = await waitFor(async () => evaluate(stopwatchWindow, `(() => {
     const panel = document.querySelector('#stopwatch-panel');
     const state = {
-      ready: document.readyState === 'complete' || document.readyState === 'interactive',
+      ready: document.readyState === 'complete',
       title: document.title,
       panelVisible: panel && !panel.hidden,
       time: document.querySelector('#sw-time')?.textContent,
@@ -282,7 +284,7 @@ async function waitFor(predicate, timeout = 15000) {
   const countdownState = await waitFor(async () => evaluate(countdownWindow, `(() => {
     const panel = document.querySelector('#countdown-panel');
     const state = {
-      ready: document.readyState === 'complete' || document.readyState === 'interactive',
+      ready: document.readyState === 'complete',
       title: document.title,
       panelVisible: panel && !panel.hidden,
       time: document.querySelector('#cd-time')?.textContent
@@ -293,7 +295,7 @@ async function waitFor(predicate, timeout = 15000) {
   await evaluate(countdownWindow, `window.close()`);
   await evaluate(main, `document.querySelector('#long-tasks-open').click()`);
   const longWindow = await waitFor(async () => (await targets()).find((target) => target.url.endsWith("renderer/long-tasks.html")));
-  await waitFor(async () => (await evaluate(longWindow, `document.querySelectorAll('.quadrant').length`)) === 4);
+  await waitFor(async () => evaluate(longWindow, `document.readyState === 'complete' && document.querySelectorAll('.quadrant').length === 4`));
   const result = await evaluate(longWindow, `(async () => {
     const withTimeout = (promise, label) => Promise.race([
       promise,
@@ -536,7 +538,7 @@ async function waitFor(predicate, timeout = 15000) {
     const shell = document.querySelector('#mode-shell');
     shell.hidden = true;
     gateView.hidden = false;
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await ${drawn};
     const screen = document.querySelector('#focus-quote-screen');
     const text = document.querySelector('#focus-quote-text');
     const screenRect = screen.getBoundingClientRect();

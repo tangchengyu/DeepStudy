@@ -4,7 +4,7 @@ const PlannerBridge = ElectronBridge.createElectronBridge(window.electronAPI);
 
 // Parts created further down that earlier ones call back. They are looked up at call time.
 const later = {
-  Reflections: { syncCompletedTasks: (tasks) => Reflections.syncCompletedTasks(tasks) },
+  Reflections: { syncCompletedTasks: (...args) => Reflections.syncCompletedTasks(...args) },
   Breathing: { stop: () => Breathing.stop() },
   FocusBall: { alert: (tone) => FocusBall.alert(tone) },
 };

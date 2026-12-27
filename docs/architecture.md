@@ -121,7 +121,7 @@ sequenceDiagram
 | 呼吸练习的字幕 | `breathing_cues.json` 的 `translations` | `breathing.js` 按当前语言选取，语音仍是中文 |
 
 - 服务内部始终用中文原文，所以根据错误文字做的判断不受语言影响。
-- 切换语言时要重画的内容登记在 `app.js` 的 `refreshLocaleSensitiveViews`；账号同步面板自己监听 `deepstudy:language-changed`。
+- 切换语言时要重画的内容登记在 `app.js` 的 `refreshLocaleSensitiveViews`；账号同步面板和 `long-tasks.js` 自己监听 `deepstudy:language-changed`。
 - 漏写英文时，`test/message-translations.test.js` 和 `test/page-english.test.js` 会失败。
 
 ## 用户数据

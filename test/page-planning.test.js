@@ -119,6 +119,46 @@ test("the long-task window can add to the plan and completed long tasks reach th
   assert.equal(page.stored(NOTES)[0].content, completedBlock("甲"));
 });
 
+test("completed tasks stay in today's reflection after they leave the plan", async () => {
+  const page = await openPlan(withPlan(task("甲", 0), task("乙", 1), task("丙", 2), task("丁", 3)));
+  const note = () => page.stored(NOTES)[0].content;
+  const tick = async (text) => { page.$$("#plan-list .plan-item").find((item) => item.textContent.includes(text)).querySelector("input").click(); await page.advance(5); };
+  await tick("甲");
+  await page.click("#clear-completed");
+  await tick("乙");
+  assert.equal(note(), completedBlock("甲", "乙"));
+  await page.click("#plan-list .plan-item .task-remove");
+  await tick("丙");
+  assert.equal(note(), completedBlock("甲", "乙", "丙"));
+  await tick("丙");
+  assert.equal(note(), completedBlock("甲", "乙"));
+  await page.click("#reset-plan");
+  await page.click("#reset-confirm-ok");
+  await page.emit("onLongTaskCompleted", { id: "lt-9", title: "毕业设计", completedAt: page.clock.now() });
+  assert.equal(note(), completedBlock("甲", "乙", "毕业设计"));
+  await page.emit("onLongTaskCompletionUndone", { id: "lt-9", title: "毕业设计" });
+  assert.equal(note(), completedBlock("甲", "乙"));
+});
+
+test("a restart keeps completed tasks that have left the plan", async () => {
+  const notes = [{ id: "n", date: TODAY, content: `手写内容\n\n${completedBlock("甲", "乙")}`, kind: "manual", updatedAt: 7 }];
+  const page = await openPlan({ storage: { [PLAN]: { date: TODAY, tasks: [task("乙", 0, { done: true, completedAt: 5 })] }, [NOTES]: notes } });
+  assert.deepEqual(page.stored(NOTES), notes);
+});
+
+test("a task unticked while the long tasks are being read leaves the reflection", async () => {
+  let answer;
+  const page = await openPlan({
+    storage: { [PLAN]: { date: TODAY, tasks: [task("甲", 0, { done: true, completedAt: 5 })] }, [NOTES]: [{ id: "n", date: TODAY, content: completedBlock("乙", "甲"), kind: "manual", updatedAt: 7 }] },
+    replies: { listLongTasks: () => new Promise((resolve) => { answer = resolve; }) },
+  });
+  page.$$("#plan-list input")[0].click();
+  await page.settle();
+  answer([]);
+  await page.settle();
+  assert.equal(page.stored(NOTES)[0].content, completedBlock("乙"));
+});
+
 test("completed long tasks stay in today's reflection after a restart", async () => {
   const at = (day, hour) => new Date(2026, 8, day, hour).getTime();
   const content = `手写内容\n\n${completedBlock("毕业设计", "甲")}`;

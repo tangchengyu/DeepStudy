@@ -8,7 +8,7 @@ const detailDrafts = new Map();
 const SAVE_RETRY_MS = 5000;
 
 // The parts of the page.
-const { showLongUndo } = createCompletionUndo({ api });
+const { showLongUndo, refreshLanguage: refreshUndoLanguage } = createCompletionUndo({ api });
 const NoteImages = createNoteImages({ api });
 const { renderNotesEditor, notesEditorValue } = createNotesEditor({ api, NoteImages, getViewState: () => viewState, saveDetailEdits });
 const { renderBoard, renderQuadrantList, showTaskMenu, hideTaskMenu, isTaskMenuOpen } = createTaskBoard({
@@ -105,17 +105,21 @@ function renderDetailReminderFields() {
 
 function renderTaskDetail(task) {
   detailEditorSnapshot = null;
-  $("#task-detail-quadrant").textContent = quadrantLabel(task.quadrant);
+  renderDetailLabels(task);
   $("#task-detail-title").value = task.title;
   renderNotesEditor(task.notes || "");
-  const meta = [];
-  if (task.createdAt) meta.push(`${currentLocale() === "en-US" ? "Created" : "创建于"} ${new Intl.DateTimeFormat(currentLocale(), { year: "numeric", month: "long", day: "numeric" }).format(new Date(task.createdAt))}`);
-  $("#task-detail-meta").replaceChildren(...meta.map((text) => Object.assign(document.createElement("span"), { textContent: text })));
   populateDetailReminder(task.reminder);
   $("#task-detail-check").checked = false;
   $("#task-detail-check").disabled = false;
   $("#task-detail-save-status").textContent = "";
   detailEditorSnapshot = { taskId: task.id, fields: readDetailFields() };
+}
+
+function renderDetailLabels(task) {
+  $("#task-detail-quadrant").textContent = quadrantLabel(task.quadrant);
+  const meta = [];
+  if (task.createdAt) meta.push(`${currentLocale() === "en-US" ? "Created" : "创建于"} ${new Intl.DateTimeFormat(currentLocale(), { year: "numeric", month: "long", day: "numeric" }).format(new Date(task.createdAt))}`);
+  $("#task-detail-meta").replaceChildren(...meta.map((text) => Object.assign(document.createElement("span"), { textContent: text })));
 }
 
 function readDetailFields() {
@@ -227,6 +231,21 @@ function render() {
   else if (viewState.mode === "quadrant") renderQuadrantList();
   else renderTaskDetail(resolved.task);
 }
+
+/** Shows the open view in the new language. Fields of an open task stay as they are, also when unsaved. */
+function refreshLanguage() {
+  refreshUndoLanguage();
+  hideTaskMenu();
+  renderDetailReminderFields();
+  const task = viewState.mode === "detail" ? currentDetailTask() : null;
+  if (!task) return render();
+  renderDetailLabels(task);
+  // A draft that is waiting or being saved writes its own status when it is done.
+  if (hasUncapturedDetailEdits()) saveDetailEdits();
+  else if ($("#task-detail-save-status").textContent && !detailDrafts.has(task.id)) $("#task-detail-save-status").textContent = tr("autoSaved");
+}
+window.addEventListener("deepstudy:language-changed", refreshLanguage);
+
 async function reload() {
   try {
     const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("加载超时")), 5000));
