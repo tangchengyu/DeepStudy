@@ -12,17 +12,38 @@
  *   reloadFromStorage(): void,
  * }} syncCompletedTasks() adds the completed tasks to today's reflection. Tasks listed there stay after
  *   they have left the plan; only undoneText, a task that is no longer completed, is taken out.
+ *   Completed tasks that the phone wrote as an entry of their own move into the list.
  *   Tasks whose lines the user has reworded or removed (editedTasks of the reflection) are not added again.
- *   reloadFromStorage() keeps text the user has not saved yet.
+ *   Text the user has not saved yet is always kept.
  */
 function createReflections({ DailyPlan }) {
   let items = readJSON(KEYS.reflections, []);
   let editingId = null;
+  // The entry whose text is in the input box. Without one, the box holds a new text, which is added
+  // to today's reflection when it is saved.
+  let shownId = null;
   let completedLongReflectionTasks = [];
   // Until the long tasks are known, updating the list of completed tasks would remove them from it.
   let longTasksLoaded = false;
   const undoneTexts = new Set();
   const input = $("#reflection-input");
+
+  const todayEntry = () => items.find((item) => item.date === todayKey() && !item.kind?.startsWith("completed-task"));
+
+  function showTodayEntry() {
+    const today = todayEntry();
+    shownId = today?.id || null;
+    input.value = today?.content || "";
+  }
+
+  /** Takes over the new items. Text in the box that is not saved yet stays, and its task list is updated. */
+  function replaceItems(next) {
+    const contentOf = (id) => items.find((item) => item.id === id)?.content || "";
+    const previous = contentOf(shownId);
+    items = next;
+    if (!shownId) return;
+    input.value = PlannerUtils.updateReflectionDraft(input.value, previous, contentOf(shownId));
+  }
 
   function migrateLegacyAutoBlock() {
     const migrated = [];
@@ -88,11 +109,18 @@ function createReflections({ DailyPlan }) {
     const current = items.map((item) => (
       item.editedTasks ? { ...item, editedTasks: item.editedTasks.filter((text) => !undoneTexts.has(text)) } : item
     ));
-    const written = current.filter((item) => item.date === todayKey() && !item.kind?.startsWith("completed-task"));
+    const todayItems = current.filter((item) => item.date === todayKey());
+    const written = todayItems.filter((item) => !isCompletedTask(item));
     const editedTexts = new Set(written.flatMap((item) => item.editedTasks || []));
+    const phoneTexts = todayItems
+      .filter(isCompletedTask)
+      .flatMap((item) => String(item.content || "").split("\n"))
+      .map((line) => line.replace(/^已完成[：:]\s*/, "").trim())
+      .filter((text) => !editedTexts.has(text));
     const recordedTasks = written
       .flatMap((item) => PlannerUtils.completedTasksInReflection(item.content))
-      .filter((text) => !undoneTexts.has(text))
+      .concat(phoneTexts)
+      .filter((text) => text && !undoneTexts.has(text))
       .map((text, index) => ({ id: `recorded-${index}`, text, done: true, completedAt: index + 1 }));
     undoneTexts.clear();
     const taskSource = [
@@ -107,12 +135,12 @@ function createReflections({ DailyPlan }) {
       createId,
     );
     if (JSON.stringify(next) === JSON.stringify(items)) return;
-    items = next;
+    const shown = items.find((item) => item.id === shownId)?.content || "";
+    const hasDraft = editingId || (input.value.trim() && input.value !== shown);
+    replaceItems(next);
+    if (!items.some((item) => item.id === editingId)) editingId = null;
+    if (!hasDraft) showTodayEntry();
     writeJSON(KEYS.reflections, items);
-    const today = items.find(
-      (item) => item.date === todayKey() && !item.kind?.startsWith("completed-task"),
-    );
-    if (!editingId) input.value = today?.content || "";
     render();
   }
 
@@ -180,19 +208,12 @@ function createReflections({ DailyPlan }) {
     render();
   }
   function reloadFromStorage() {
-    const previous = items.find((item) => editingId
-      ? item.id === editingId
-      : item.date === todayKey() && !item.kind?.startsWith("completed-task"));
+    const previous = editingId ? items.find((item) => item.id === editingId) : todayEntry();
     const hasDraft = input.value !== (previous?.content || "");
-    items = readJSON(KEYS.reflections, []);
+    replaceItems(readJSON(KEYS.reflections, []));
     selectedIds.clear();
     if (!items.some((item) => item.id === editingId)) editingId = null;
-    if (!editingId && !hasDraft) {
-      const today = items.find(
-        (item) => item.date === todayKey() && !item.kind?.startsWith("completed-task"),
-      );
-      input.value = today?.content || "";
-    }
+    if (!editingId && !hasDraft) showTodayEntry();
     render();
   }
 
@@ -256,11 +277,11 @@ function createReflections({ DailyPlan }) {
     if (!content) return;
     const existing = editingId
       ? items.find((item) => item.id === editingId)
-      : items.find(
-          (item) => item.date === todayKey() && !item.kind?.startsWith("completed-task"),
-        );
+      : todayEntry();
     if (existing) {
-      const stored = storedContent(existing, content);
+      const stored = existing.id === shownId
+        ? storedContent(existing, content)
+        : PlannerUtils.appendToReflection(existing.content, content);
       const editedTasks = PlannerUtils.editedCompletedTasks(existing.editedTasks, existing.content, stored);
       if (existing.editedTasks || editedTasks.length) existing.editedTasks = editedTasks;
       existing.content = stored;
@@ -275,15 +296,13 @@ function createReflections({ DailyPlan }) {
       });
     writeJSON(KEYS.reflections, items);
     editingId = null;
+    shownId = null;
     input.value = "";
     render();
   });
   $("#reflection-cancel").addEventListener("click", () => {
     editingId = null;
-    input.value =
-      items.find(
-        (item) => item.date === todayKey() && !item.kind?.startsWith("completed-task"),
-      )?.content || "";
+    showTodayEntry();
     render();
   });
   $("#reflection-list").addEventListener("click", (event) => {
@@ -311,6 +330,7 @@ function createReflections({ DailyPlan }) {
     if (!item) return;
     if (button.dataset.action === "edit") {
       editingId = item.id;
+      shownId = item.id;
       input.value = shownContent(item);
       input.focus();
       render();
@@ -377,10 +397,7 @@ function createReflections({ DailyPlan }) {
   loadCompletedLongTasks();
   window.electronAPI?.onLongTaskCompleted(syncCompletedLongTask);
   window.electronAPI?.onLongTaskCompletionUndone?.(removeCompletedLongTask);
-  const today = items.find(
-    (item) => item.date === todayKey() && !item.kind?.startsWith("completed-task"),
-  );
-  if (today) input.value = today.content;
+  showTodayEntry();
   render();
   return { syncCompletedTasks, syncCompletedLongTask, removeCompletedLongTask, reloadFromStorage, render };
 }

@@ -163,6 +163,75 @@ test("a completed task the user has reworded or removed in the reflection is not
   assert.equal(note(), `只写想法\n\n${completedBlock("甲", "乙")}`);
 });
 
+test("another text saved on the same day is added to the reflection", async () => {
+  const page = await openPlan(withPlan(task("甲", 0), task("乙", 1)));
+  const box = page.$("#reflection-input");
+  const note = () => page.stored(NOTES).map(({ content }) => content);
+  const save = async (text) => { await page.type("#reflection-input", text); await page.click("#reflection-save"); };
+  await save("第一段");
+  await save("第二段");
+  assert.deepEqual(note(), ["第一段\n\n第二段"]);
+  await page.click("#plan-list input");
+  await page.advance(5);
+  // The box shows the whole reflection again, so saving it replaces the reflection.
+  assert.equal(box.value, `第一段\n\n第二段\n\n${completedBlock("甲")}`);
+  await save(`改写\n\n${completedBlock("甲")}`);
+  assert.deepEqual(note(), [`改写\n\n${completedBlock("甲")}`]);
+  await save("第三段");
+  assert.deepEqual(note(), [`改写\n\n第三段\n\n${completedBlock("甲")}`]);
+});
+
+test("completing a task keeps the text that is being written", async () => {
+  const tick = async (page, index) => { page.$$("#plan-list input")[index].click(); await page.advance(5); };
+  const note = (page) => page.stored(NOTES).map(({ content }) => content);
+  // A new text.
+  const page = await openPlan(withPlan(task("甲", 0), task("乙", 1), task("丙", 2)));
+  const box = page.$("#reflection-input");
+  await page.type("#reflection-input", "草稿");
+  await tick(page, 0);
+  assert.equal(box.value, "草稿");
+  await page.click("#reflection-save");
+  assert.deepEqual(note(page), [`草稿\n\n${completedBlock("甲")}`]);
+  // The shown reflection, with changes. Its list follows the plan.
+  await page.click("#reflection-cancel");
+  await page.type("#reflection-input", `草稿，续写\n\n${completedBlock("甲（改）")}`);
+  await tick(page, 1);
+  assert.equal(box.value, `草稿，续写\n\n${completedBlock("甲（改）", "乙")}`);
+  await tick(page, 1);
+  assert.equal(box.value, `草稿，续写\n\n${completedBlock("甲（改）")}`);
+  await page.click("#reflection-save");
+  // An opened entry.
+  await page.click('[data-action="edit"]');
+  await page.type("#reflection-input", box.value.replace("续写", "再写"));
+  await tick(page, 2);
+  await page.click("#reflection-save");
+  assert.deepEqual(note(page), [`草稿，再写\n\n${completedBlock("甲（改）", "丙")}`]);
+});
+
+test("completed tasks written by the phone move into today's reflection", async () => {
+  const phone = { id: "p", date: TODAY, content: "已完成：手机任务\n已完成：甲", kind: "completed-task-summary", sourceTaskIds: ["long:x", "daily:甲"], updatedAt: 5 };
+  const note = (page) => page.stored(NOTES).map(({ kind, content }) => [kind, content]);
+  const page = await openPlan({ storage: { [PLAN]: { date: TODAY, tasks: [task("甲", 0, { done: true, completedAt: 9 }), task("乙", 1)] }, [NOTES]: [phone, { id: "r", date: TODAY, content: "想法", kind: "manual", updatedAt: 6 }] } });
+  assert.deepEqual(note(page), [["manual", `想法\n\n${completedBlock("手机任务", "甲")}`]]);
+
+  page.store(NOTES, [...page.stored(NOTES), { ...phone, id: "p2", content: "已完成：手机又一个" }]);
+  await page.send("deepstudy:sync-data-changed");
+  page.$$("#plan-list .plan-item").find((item) => item.textContent.includes("乙")).querySelector("input").click();
+  await page.advance(5);
+  assert.deepEqual(note(page), [["manual", `想法\n\n${completedBlock("手机任务", "甲", "手机又一个", "乙")}`]]);
+
+  // The user is editing the phone's entry when it moves.
+  page.store(NOTES, [...page.stored(NOTES), { ...phone, id: "p3", content: "已完成：手机第三个" }]);
+  await page.send("deepstudy:sync-data-changed");
+  await page.click('[data-action="edit"][data-id="p3"]');
+  await page.type("#reflection-input", "手机第三个，写得很顺");
+  page.$$("#plan-list input")[1].click();
+  await page.advance(5);
+  await page.click("#reflection-save");
+  assert.equal(note(page).length, 1);
+  assert.match(note(page)[0][1], /^想法\n\n手机第三个，写得很顺\n\n[\s\S]*- 手机第三个\n/);
+});
+
 test("a restart keeps completed tasks that have left the plan", async () => {
   const notes = [{ id: "n", date: TODAY, content: `手写内容\n\n${completedBlock("甲", "乙")}`, kind: "manual", updatedAt: 7 }];
   const page = await openPlan({ storage: { [PLAN]: { date: TODAY, tasks: [task("乙", 0, { done: true, completedAt: 5 })] }, [NOTES]: notes } });

@@ -162,6 +162,23 @@
       .filter(Boolean);
   }
 
+  /** Adds a text to a reflection, above its list of completed tasks. */
+  function appendToReflection(content, text) {
+    const written = mergeCompletedTasksIntoReflection(content, []);
+    return mergeCompletedTasksIntoReflection([written, text].filter(Boolean).join("\n\n"), completedTasksInReflection(`${content}\n${text}`));
+  }
+
+  /** Applies the changes between two versions of a reflection's task list to a text that is being written. */
+  function updateReflectionDraft(draft, previousContent, content) {
+    const previous = completedTasksInReflection(previousContent);
+    const current = completedTasksInReflection(content);
+    const removed = previous.filter((text) => !current.includes(text));
+    const added = current.filter((text) => !previous.includes(text));
+    if (!removed.length && !added.length) return draft;
+    const kept = completedTasksInReflection(draft).filter((text) => !removed.includes(text));
+    return mergeCompletedTasksIntoReflection(draft, [...kept, ...added]);
+  }
+
   /**
    * The completed tasks whose lines the user has reworded or removed, so that they are not added again.
    * Without a list in the new text there is nothing the user has edited.
@@ -560,6 +577,8 @@
     mergeCompletedTasksIntoReflection,
     completedTasksInReflection,
     editedCompletedTasks,
+    appendToReflection,
+    updateReflectionDraft,
     fallbackPlanItemsFromText,
     parsePlanItems,
     sanitizeChatHistory,

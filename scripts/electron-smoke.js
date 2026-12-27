@@ -205,7 +205,9 @@ async function waitFor(predicate, timeout = 15000) {
     const track = [...document.querySelectorAll('.noise-track-play')].find(node => node.textContent.includes('木鱼'));
     const audio = document.querySelector('#audio-muyu');
     track.click();
-    await new Promise(resolve => setTimeout(resolve, 500));
+    // The first start of a new installation can take longer to load the sound.
+    const deadline = Date.now() + 10000;
+    while ((audio.paused || audio.currentTime <= 0) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
     const state = {
       paused: audio.paused,
       currentTime: audio.currentTime,
@@ -216,7 +218,7 @@ async function waitFor(predicate, timeout = 15000) {
     document.querySelector('.noise-track-play.active')?.click();
     return state;
   })()`);
-  if (noisePlayback.paused || noisePlayback.currentTime <= 0 || noisePlayback.readyState < 2 || !noisePlayback.active || !noisePlayback.status.includes('正在播放木鱼白噪音')) throw new Error("Bundled white noise did not actually play");
+  if (noisePlayback.paused || noisePlayback.currentTime <= 0 || noisePlayback.readyState < 2 || !noisePlayback.active || !noisePlayback.status.includes('正在播放木鱼白噪音')) throw new Error(`Bundled white noise did not actually play: ${JSON.stringify(noisePlayback)}`);
   const focusDurationFlow = await evaluate(main, `(async () => {
     if (!document.querySelector('#gate-view').hidden) document.querySelector('#enter-gate').click();
     document.querySelector('[data-mode="focus"]').click();
