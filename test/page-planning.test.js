@@ -120,6 +120,81 @@ test("the long-task window can add to the plan and completed long tasks reach th
   assert.equal(page.stored(NOTES)[0].content, completedBlock("甲"));
 });
 
+test("completed long tasks stay in today's reflection after a restart", async () => {
+  const at = (day, hour) => new Date(2026, 8, day, hour).getTime();
+  const content = `手写内容\n\n${completedBlock("毕业设计", "甲")}`;
+  const long = (id, title, completedAt, status = "completed") => ({ id, title, status, completedAt, createdAt: 1 });
+  const page = await openPlan({
+    storage: { [PLAN]: { date: TODAY, tasks: [task("甲", 0, { done: true, completedAt: at(20, 9) })] }, [NOTES]: [{ id: "n", date: TODAY, content, kind: "manual", updatedAt: 7 }] },
+    replies: { listLongTasks: () => [long("lt-9", "毕业设计", at(20, 8)), long("lt-8", "昨天完成", at(19, 20)), long("lt-7", "未完成", null, "active")] },
+  });
+  assert.deepEqual(page.stored(NOTES).map((note) => note.content), [content]);
+  assert.equal(page.$("#reflection-input").value, content);
+  await page.emit("onLongTaskCompletionUndone", { id: "lt-9", title: "毕业设计" });
+  assert.equal(page.stored(NOTES)[0].content, `手写内容\n\n${completedBlock("甲")}`);
+});
+
+test("the stored reflection keeps its completed tasks while the long tasks are being read", async () => {
+  const notes = [{ id: "n", date: TODAY, content: completedBlock("毕业设计"), kind: "manual", updatedAt: 7 }];
+  const page = await openPlan({ storage: { [PLAN]: { date: TODAY, tasks: [task("甲", 0)] }, [NOTES]: notes }, replies: { listLongTasks: () => new Promise(() => {}) } });
+  page.$$("#plan-list input")[0].click();
+  await page.advance(1000);
+  assert.deepEqual(page.stored(NOTES), notes);
+});
+
+test("reflections still follow the daily plan when the long tasks cannot be read", async () => {
+  const page = await openPlan({ ...withPlan(task("甲", 0)), replies: { listLongTasks: () => { throw new Error("坏了"); } } });
+  page.$$("#plan-list input")[0].click();
+  await page.settle();
+  assert.equal(page.stored(NOTES)[0].content, completedBlock("甲"));
+});
+
+const LATE = new Date(2026, 8, 20, 23, 58).getTime();
+const NEXT_DAY = "2026-09-21";
+test("the plan starts empty at midnight without a restart", async () => {
+  const page = await openPlan({ ...withPlan(task("甲", 0)), now: LATE });
+  await page.advance(60 * 1000);
+  assert.deepEqual(page.items(), ["甲"]);
+  await page.advance(2 * 60 * 1000);
+  assert.deepEqual(page.items(), []);
+  assert.deepEqual(page.stored(PLAN), { date: NEXT_DAY, tasks: [] });
+  assert.match(page.text("#plan-date"), /21/);
+  await page.add("乙");
+  assert.deepEqual([page.stored(PLAN).date, page.items()], [NEXT_DAY, ["乙"]]);
+});
+
+test("a task added right after the computer wakes on a new day belongs to that day", async () => {
+  const page = await openPlan({ ...withPlan(task("甲", 0)), now: LATE });
+  page.clock.sleep(8 * 60 * 60 * 1000);
+  page.$("#plan-input").value = "乙";
+  await page.submit("#plan-add-form");
+  await page.advance(0);
+  assert.deepEqual([page.stored(PLAN).date, page.items()], [NEXT_DAY, ["乙"]]);
+});
+
+test("work completed yesterday is not added to the new day's reflection", async () => {
+  const page = await openPlan({ ...withPlan(task("甲", 0)), now: LATE });
+  await page.emit("onLongTaskCompleted", { id: "lt-9", title: "毕业设计", completedAt: page.clock.now() });
+  page.clock.sleep(8 * 60 * 60 * 1000);
+  await page.emit("onDailyPlanAdd", { title: "乙" });
+  await page.advance(0);
+  page.$$("#plan-list input")[0].click();
+  await page.settle();
+  assert.deepEqual(page.stored(NOTES).map(({ date, content }) => [date, content]), [[TODAY, completedBlock("毕业设计")], [NEXT_DAY, completedBlock("乙")]]);
+});
+
+test("the planner conversation of yesterday is not continued on a new day", async () => {
+  const requests = [];
+  const page = await openPlan({ now: LATE, replies: { chatWithPlanner: (payload) => { requests.push(payload); return { content: "PLAN_ITEMS:\n- 写提纲" }; } } });
+  const ask = async (text) => { page.$("#planner-input").value = text; await page.submit("#planner-form"); await page.advance(0); };
+  await ask("昨天的话");
+  page.clock.sleep(8 * 60 * 60 * 1000);
+  await ask("今天的话");
+  assert.deepEqual([requests[1].date, requests[1].history.length], [NEXT_DAY, 0]);
+  const chat = page.stored("mytimer.plannerChat.v1");
+  assert.deepEqual([chat.date, chat.messages[0].content], [NEXT_DAY, "今天的话"]);
+});
+
 test("the AI planner turns its reply into tasks and keeps the conversation for the day", async () => {
   const requests = [];
   const page = await openPlan({

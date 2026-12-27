@@ -251,7 +251,7 @@ test("starting the page asks the main process in a fixed order", async () => {
   await page.advance(50);
   assert.deepEqual(page.errors, []);
   assert.deepEqual(page.calls.map(([name]) => name), [
-    "getAppPreferences", "syncDailyPlan", "getAppPreferences", "listCustomNoise", "getAlwaysOnTop", "syncStatus",
+    "getAppPreferences", "syncDailyPlan", "getAppPreferences", "listCustomNoise", "listLongTasks", "getAlwaysOnTop", "syncStatus",
     "getPlannerConfig", "getLongTaskAiConfig", "getCurrentVersion", "syncDailyPlan",
   ]);
 });

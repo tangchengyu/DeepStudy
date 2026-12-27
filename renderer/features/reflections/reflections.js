@@ -15,6 +15,8 @@ function createReflections({ DailyPlan }) {
   let items = readJSON(KEYS.reflections, []);
   let editingId = null;
   let completedLongReflectionTasks = [];
+  // Until the long tasks are known, updating the list of completed tasks would remove them from it.
+  let longTasksLoaded = false;
   const input = $("#reflection-input");
 
   function migrateLegacyAutoBlock() {
@@ -69,6 +71,9 @@ function createReflections({ DailyPlan }) {
   }
 
   function syncCompletedTasks(tasks) {
+    if (!longTasksLoaded) return;
+    completedLongReflectionTasks = completedLongReflectionTasks
+      .filter((task) => todayKey(new Date(task.completedAt)) === todayKey());
     const taskSource = [
       ...(Array.isArray(tasks) ? tasks : []),
       ...completedLongReflectionTasks,
@@ -90,8 +95,7 @@ function createReflections({ DailyPlan }) {
     render();
   }
 
-  function syncCompletedLongTask(task) {
-    if (!task?.id || !task.title) return;
+  function rememberCompletedLongTask(task) {
     const sourceId = `long-${task.id}`;
     completedLongReflectionTasks = completedLongReflectionTasks.filter((item) => item.id !== sourceId);
     completedLongReflectionTasks.push({
@@ -101,7 +105,31 @@ function createReflections({ DailyPlan }) {
       createdAt: Number(task.createdAt) || Number(task.completedAt) || Date.now(),
       completedAt: Number(task.completedAt) || Date.now(),
     });
+  }
+
+  function syncCompletedLongTask(task) {
+    if (!task?.id || !task.title) return;
+    rememberCompletedLongTask(task);
     syncCompletedTasks(DailyPlan.getTasks());
+  }
+
+  /** Finds the long tasks that were completed before this start, then updates today's reflection. */
+  async function loadCompletedLongTasks() {
+    try {
+      const tasks = await window.electronAPI?.listLongTasks();
+      (Array.isArray(tasks) ? tasks : [])
+        .filter((task) => task.status === "completed" && task.id && task.title && Number(task.completedAt))
+        .forEach(rememberCompletedLongTask);
+    } catch (error) {
+      console.warn("Reading completed long tasks failed:", error);
+    }
+    // The migration takes today's completed tasks out and the update puts them back. Nothing may
+    // wait in between, or a sync could send the reflection without them.
+    migrateLegacyAutoBlock();
+    writeJSON(KEYS.reflections, items);
+    longTasksLoaded = true;
+    syncCompletedTasks(DailyPlan.getTasks());
+    render();
   }
 
   function removeCompletedLongTask(task) {
@@ -310,9 +338,7 @@ function createReflections({ DailyPlan }) {
         defaultName: `专注力反思_${todayKey()}.txt`,
       });
   });
-  migrateLegacyAutoBlock();
-  writeJSON(KEYS.reflections, items);
-  syncCompletedTasks(DailyPlan.getTasks());
+  loadCompletedLongTasks();
   window.electronAPI?.onLongTaskCompleted(syncCompletedLongTask);
   window.electronAPI?.onLongTaskCompletionUndone?.(removeCompletedLongTask);
   const today = items.find(

@@ -112,7 +112,7 @@ function createAiClient({ fetch, aiSettings, prompts }) {
   /**
    * Asks the planner model about today's plan.
    * @param {{ message: string, date?: string, history?: object[] }} payload
-   * @returns {Promise<{ ok: true, message: string }>} the model text itself is not included
+   * @returns {Promise<{ content: string }>} the text of the model
    * @throws {Error} for an empty message, HTTP errors, empty replies, timeouts and network failures
    */
   async function requestPlannerReply(payload) {
@@ -150,7 +150,7 @@ function createAiClient({ fetch, aiSettings, prompts }) {
         }, null, 2);
         throw new Error(`API 已连接，但模型返回了空内容。请检查：\n1. API Key 是否有效\n2. 模型名称是否正确（Gemini 免费版请用 gemini-3.5-flash）\n3. 是否触发了内容过滤\n\n调试信息：${debugInfo}`);
       }
-      return { ok: true, message: "API 验证成功。" };
+      return { content };
     } catch (error) {
       throw new Error(modelNetworkError(error, settings.api.baseUrl));
     } finally {

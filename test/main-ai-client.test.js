@@ -11,8 +11,7 @@ test("planner chat sends the composed prompt, history and date", async (t) => {
   const h = await start(t, async () => reply("PLAN_ITEMS:\n- a"));
   h.take();
   const result = await h.invoke("planner:chat", { message: " 写论文 ", date: "2026-03-04", history: [{ role: "user", content: "之前" }, { role: "system", content: "跳过" }] });
-  // Known issue recorded in phase 0: the reply text is not returned. Kept as is.
-  assert.deepEqual(result, { ok: true, message: "API 验证成功。" });
+  assert.deepEqual(result, { content: "PLAN_ITEMS:\n- a" });
   const [[, url, method, headers, body]] = h.take("fetch");
   assert.equal(url, "https://a.example/v1/chat/completions");
   assert.equal(method, "POST");

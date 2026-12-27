@@ -5,6 +5,7 @@ let tasks = [];
 let viewState = { mode: "board", quadrant: null, taskId: null };
 let detailEditorSnapshot = null;
 const detailDrafts = new Map();
+const SAVE_RETRY_MS = 5000;
 
 // The parts of the page.
 const { showLongUndo } = createCompletionUndo({ api });
@@ -161,6 +162,7 @@ async function flushDetailSave(taskId) {
     saved = true;
   } catch (error) {
     draft.changes = { ...draft.saving, ...draft.changes };
+    if (!draft.timer) draft.timer = setTimeout(() => flushDetailSave(taskId), SAVE_RETRY_MS);
     if (viewState.taskId === taskId) $("#task-detail-save-status").textContent = error.message;
   } finally {
     draft.saving = null;
@@ -176,6 +178,15 @@ async function flushDetailSave(taskId) {
     const current = currentDetailTask();
     if (current && !detailFieldsMatchTask(current)) renderTaskDetail(current);
     $("#task-detail-save-status").textContent = tr("autoSaved");
+  }
+}
+
+/** Sends every unsaved draft at once, without waiting for a save that is still running. */
+function sendDraftsBeforeClose() {
+  for (const [taskId, draft] of detailDrafts) {
+    const task = tasks.find((item) => item.id === taskId && item.status === "active");
+    if (!task || !Object.keys(draft.changes).length) continue;
+    api.saveLongTask({ ...task, ...draft.saving, ...draft.changes }).catch(() => {});
   }
 }
 
@@ -254,6 +265,8 @@ $("#task-detail-check").addEventListener("change", async (event) => {
   }
   catch (error) { event.currentTarget.checked = false; event.currentTarget.disabled = false; alert(error.message); }
 });
+
+window.addEventListener("beforeunload", sendDraftsBeforeClose);
 
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" && !(event.altKey && event.key === "ArrowLeft")) return;

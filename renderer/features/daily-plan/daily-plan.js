@@ -31,6 +31,14 @@ function createDailyPlan({ Reflections }) {
     }, 0);
   };
   save();
+  /** Starts an empty plan when the date has changed since the last look, as a restart does. */
+  function startNewDay() {
+    if (state.date === todayKey()) return false;
+    state = { date: todayKey(), tasks: [] };
+    save();
+    render();
+    return true;
+  }
   function parse(value) {
     const raw = String(value || "")
       .replace(/^[-*]\s*/, "")
@@ -46,6 +54,7 @@ function createDailyPlan({ Reflections }) {
     };
   }
   function addTasks(items, options = {}) {
+    startNewDay();
     const existing = new Map(state.tasks.map((x) => [x.text.toLowerCase(), x]));
     const limitPriority = options.limitPriority === true;
     let availablePrioritySlots = limitPriority
@@ -94,6 +103,7 @@ function createDailyPlan({ Reflections }) {
     return added;
   }
   function getTasks() {
+    startNewDay();
     return state.tasks.map((x) => ({ ...x }));
   }
   function reloadFromStorage() {
@@ -174,6 +184,7 @@ function createDailyPlan({ Reflections }) {
         check.type = "checkbox";
         check.checked = task.done;
         check.addEventListener("change", () => {
+          if (startNewDay()) return;
           task.done = check.checked;
           task.completedAt = check.checked ? Date.now() : null;
           save();
@@ -386,5 +397,7 @@ function createDailyPlan({ Reflections }) {
   });
   window.electronAPI?.syncDailyPlan({ date: state.date, tasks: state.tasks }).catch(() => {});
   render();
+  // A timer set for midnight would be late after sleep, so the date is compared regularly.
+  setInterval(startNewDay, 30 * 1000);
   return { addTasks, getTasks, reloadFromStorage, render };
 }

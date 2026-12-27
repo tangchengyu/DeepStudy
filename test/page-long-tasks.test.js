@@ -1,6 +1,7 @@
 // The long task page: board, cards, dragging, menu, form, details, reminders and saving.
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { FakeEvent } = require("./helpers/fake-dom");
 const { longTask, openLongTasksPage } = require("./helpers/pages");
 
 const BOARD = [
@@ -249,6 +250,54 @@ test("a title change is saved once, half a second after the last key", async () 
   assert.equal(page.callsTo("saveLongTask").length, 1);
 });
 
+test("a failed save is sent again every five seconds until it succeeds, also after leaving the task", async () => {
+  let broken = true;
+  const saved = [];
+  const page = await openLongTasksPage({ tasks: BOARD, replies: { saveLongTask: (task) => { if (broken) throw new Error("写入失败"); saved.push(task); } } });
+  await openDetail(page, "a");
+  await page.type("#task-detail-title", "改名");
+  await page.advance(500);
+  assert.equal(page.text("#task-detail-save-status"), "写入失败");
+  await page.advance(4999);
+  assert.equal(page.callsTo("saveLongTask").length, 1);
+  await page.advance(1);
+  assert.equal(page.callsTo("saveLongTask").length, 2);
+  assert.equal(page.text("#task-detail-save-status"), "写入失败");
+  await page.click("#task-detail-back");
+  broken = false;
+  await page.advance(5000);
+  assert.deepEqual(saved.map(({ id, title }) => [id, title]), [["a", "改名"]]);
+  await page.advance(20000);
+  assert.equal(page.callsTo("saveLongTask").length, 3);
+});
+
+test("closing the window saves changes that are still waiting", async () => {
+  const page = await openLongTasksPage({ tasks: BOARD });
+  await openDetail(page, "a");
+  await page.type("#task-detail-title", "刚改的名字");
+  page.window.dispatchEvent(new FakeEvent("beforeunload"));
+  assert.deepEqual(page.callsTo("saveLongTask").map(([task]) => [task.id, task.title, task.notes]), [["a", "刚改的名字", "备注"]]);
+});
+
+test("closing the window during a save also sends what was typed since", async () => {
+  const page = await openLongTasksPage({ tasks: BOARD, replies: { saveLongTask: () => new Promise(() => {}) } });
+  await openDetail(page, "a");
+  await page.type("#task-detail-title", "第一版");
+  await page.advance(500);
+  await page.type("#task-detail-title", "第二版");
+  page.window.dispatchEvent(new FakeEvent("beforeunload"));
+  assert.deepEqual(page.callsTo("saveLongTask").map(([task]) => task.title), ["第一版", "第二版"]);
+});
+
+test("closing the window without changes saves nothing", async () => {
+  const page = await openLongTasksPage({ tasks: BOARD });
+  await openDetail(page, "a");
+  await page.type("#task-detail-title", "改名");
+  await page.advance(500);
+  page.window.dispatchEvent(new FakeEvent("beforeunload"));
+  assert.equal(page.callsTo("saveLongTask").length, 1);
+});
+
 test("a failed save shows the reason and is sent again with the next change", async () => {
   let broken = true;
   const saved = [];
@@ -257,8 +306,6 @@ test("a failed save shows the reason and is sent again with the next change", as
   await page.type("#task-detail-title", "改名");
   await page.advance(500);
   assert.equal(page.text("#task-detail-save-status"), "写入失败");
-  await page.advance(5000);
-  assert.equal(page.callsTo("saveLongTask").length, 1);
   broken = false;
   await page.choose("#task-detail-reminder-kind", "daily");
   await page.advance(500);

@@ -58,6 +58,7 @@ function createPlannerChat({ PlannerBridge, DailyPlan }) {
     const input = $("#planner-input");
     const message = input.value.trim();
     if (!message || busy || !PlannerBridge.available) return;
+    if (state.date !== todayKey()) state = { date: todayKey(), messages: [], priorityFillApplied: false };
     const history = PlannerUtils.sanitizeChatHistory(state.messages);
     busy = true;
     $("#planner-send").disabled = true;
