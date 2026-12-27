@@ -59,12 +59,16 @@ function detailReminderSummary(reminder) {
   return reminderLabel(reminder) || tr("noReminder");
 }
 
+// The field for the time has no seconds. While it is unchanged, the reminder keeps its exact time.
+let shownReminderAt = { field: "", at: null };
+
 function populateDetailReminder(reminder = {}) {
   const value = reminder || {};
   $("#task-detail-reminder-kind").value = value.kind || "none";
   $("#task-detail-reminder-at").value = value.at
     ? new Date(new Date(value.at).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)
     : "";
+  shownReminderAt = { field: $("#task-detail-reminder-at").value, at: value.at || null };
   $("#task-detail-reminder-clock").value = value.time || "09:00";
   $$("#task-detail-reminder-weekdays input").forEach((input) => {
     input.checked = (value.weekdays || []).includes(Number(input.value));
@@ -75,9 +79,11 @@ function populateDetailReminder(reminder = {}) {
 
 function readDetailReminder() {
   const kind = $("#task-detail-reminder-kind").value;
+  const field = $("#task-detail-reminder-at").value;
+  const changedAt = field ? new Date(field).toISOString() : null;
   return {
     kind,
-    at: $("#task-detail-reminder-at").value ? new Date($("#task-detail-reminder-at").value).toISOString() : null,
+    at: field === shownReminderAt.field ? shownReminderAt.at : changedAt,
     time: $("#task-detail-reminder-clock").value || "09:00",
     weekdays: $$("#task-detail-reminder-weekdays input:checked").map((input) => Number(input.value)),
     enabled: kind !== "none",
@@ -132,7 +138,8 @@ function readDetailFields() {
 
 function detailFieldEqual(field, left, right) {
   if (field !== "reminder") return left === right;
-  const editable = (value = {}) => [value.kind, value.at, value.time, value.weekdays, value.enabled];
+  // Whether the reminder is on follows from its kind here. One switched off elsewhere stays off.
+  const editable = (value = {}) => [value.kind, value.at, value.time, value.weekdays];
   return JSON.stringify(editable(left)) === JSON.stringify(editable(right));
 }
 

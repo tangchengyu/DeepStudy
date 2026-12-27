@@ -12,6 +12,7 @@
  *   reloadFromStorage(): void,
  * }} syncCompletedTasks() adds the completed tasks to today's reflection. Tasks listed there stay after
  *   they have left the plan; only undoneText, a task that is no longer completed, is taken out.
+ *   Tasks whose lines the user has reworded or removed (editedTasks of the reflection) are not added again.
  *   reloadFromStorage() keeps text the user has not saved yet.
  */
 function createReflections({ DailyPlan }) {
@@ -84,8 +85,12 @@ function createReflections({ DailyPlan }) {
     if (!longTasksLoaded) return;
     completedLongReflectionTasks = completedLongReflectionTasks
       .filter((task) => todayKey(new Date(task.completedAt)) === todayKey());
-    const recordedTasks = items
-      .filter((item) => item.date === todayKey() && !item.kind?.startsWith("completed-task"))
+    const current = items.map((item) => (
+      item.editedTasks ? { ...item, editedTasks: item.editedTasks.filter((text) => !undoneTexts.has(text)) } : item
+    ));
+    const written = current.filter((item) => item.date === todayKey() && !item.kind?.startsWith("completed-task"));
+    const editedTexts = new Set(written.flatMap((item) => item.editedTasks || []));
+    const recordedTasks = written
       .flatMap((item) => PlannerUtils.completedTasksInReflection(item.content))
       .filter((text) => !undoneTexts.has(text))
       .map((text, index) => ({ id: `recorded-${index}`, text, done: true, completedAt: index + 1 }));
@@ -95,8 +100,8 @@ function createReflections({ DailyPlan }) {
       ...completedLongReflectionTasks,
     ];
     const next = PlannerUtils.syncCompletedTasksIntoReflection(
-      items,
-      [...recordedTasks, ...taskSource],
+      current,
+      [...recordedTasks, ...taskSource.filter((task) => !editedTexts.has(String(task.text || "").trim()))],
       todayKey(),
       Date.now(),
       createId,
@@ -255,7 +260,10 @@ function createReflections({ DailyPlan }) {
           (item) => item.date === todayKey() && !item.kind?.startsWith("completed-task"),
         );
     if (existing) {
-      existing.content = storedContent(existing, content);
+      const stored = storedContent(existing, content);
+      const editedTasks = PlannerUtils.editedCompletedTasks(existing.editedTasks, existing.content, stored);
+      if (existing.editedTasks || editedTasks.length) existing.editedTasks = editedTasks;
+      existing.content = stored;
       existing.updatedAt = Date.now();
     } else
       items.push({

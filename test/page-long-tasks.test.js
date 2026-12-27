@@ -345,6 +345,24 @@ test("details reminders show only their fields and must be valid to be saved", a
   assert.deepEqual(page.storedTasks()[0].reminder, { kind: "weekly", at: new Date(2026, 8, 20, 9).toISOString(), time: "09:00", weekdays: [1, 0], enabled: true, lastTriggeredAt: null });
 });
 
+test("a reminder the page cannot show exactly does not disturb writing the note", async () => {
+  const past = new Date(2026, 8, 19, 9, 30, 12).toISOString(), later = new Date(2026, 8, 21, 9, 30, 12).toISOString();
+  const once = { kind: "once", at: later, time: "09:00", weekdays: [], enabled: true, lastTriggeredAt: null };
+  for (const reminder of [once, { ...once, at: past, lastTriggeredAt: 7 }, { ...once, enabled: false }]) {
+    const page = await openLongTasksPage({ tasks: [longTask("a", { notes: "备注", reminder })] });
+    await openDetail(page, "a");
+    const line = page.$("#task-detail-notes .markdown-line");
+    await page.type("#task-detail-title", "改名");
+    await page.advance(600);
+    assert.equal(page.text("#task-detail-reminder-error"), "");
+    assert.ok(page.$("#task-detail-notes .markdown-line") === line, "the note was not drawn again");
+    assert.deepEqual([page.storedTasks()[0].title, page.storedTasks()[0].reminder], ["改名", reminder]);
+    await page.choose("#task-detail-reminder-at", "2026-09-22T10:00");
+    await page.advance(600);
+    assert.deepEqual(page.storedTasks()[0].reminder, { ...once, at: new Date(2026, 8, 22, 10).toISOString() });
+  }
+});
+
 test("updates from elsewhere refresh the page but never overwrite unsaved input", async () => {
   const page = await openLongTasksPage({ tasks: BOARD });
   await openDetail(page, "a");

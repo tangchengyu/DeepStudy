@@ -140,6 +140,29 @@ test("completed tasks stay in today's reflection after they leave the plan", asy
   assert.equal(note(), completedBlock("甲", "乙"));
 });
 
+test("a completed task the user has reworded or removed in the reflection is not added again", async () => {
+  const plan = [task("甲", 0), task("乙", 1), task("丙", 2)];
+  const page = await openPlan(withPlan(...plan));
+  const note = (from = page) => from.stored(NOTES)[0].content;
+  const tick = async (text, from = page) => { from.$$("#plan-list .plan-item").find((item) => item.textContent.includes(text)).querySelector("input").click(); await from.advance(5); };
+  const write = async (content) => { await page.type("#reflection-input", content); await page.click("#reflection-save"); };
+  await tick("甲");
+  await tick("乙");
+  await write(completedBlock("乙（写完初稿）"));
+  await tick("丙");
+  assert.equal(note(), completedBlock("乙（写完初稿）", "丙"));
+
+  const restarted = await openPlan({ storage: { [PLAN]: page.stored(PLAN), [NOTES]: page.stored(NOTES) } });
+  assert.equal(note(restarted), completedBlock("乙（写完初稿）", "丙"));
+  await tick("甲", restarted);
+  await tick("甲", restarted);
+  assert.equal(note(restarted), completedBlock("乙（写完初稿）", "丙", "甲"));
+
+  await write("只写想法");
+  await tick("丙");
+  assert.equal(note(), `只写想法\n\n${completedBlock("甲", "乙")}`);
+});
+
 test("a restart keeps completed tasks that have left the plan", async () => {
   const notes = [{ id: "n", date: TODAY, content: `手写内容\n\n${completedBlock("甲", "乙")}`, kind: "manual", updatedAt: 7 }];
   const page = await openPlan({ storage: { [PLAN]: { date: TODAY, tasks: [task("乙", 0, { done: true, completedAt: 5 })] }, [NOTES]: notes } });

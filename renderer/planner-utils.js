@@ -162,6 +162,17 @@
       .filter(Boolean);
   }
 
+  /**
+   * The completed tasks whose lines the user has reworded or removed, so that they are not added again.
+   * Without a list in the new text there is nothing the user has edited.
+   */
+  function editedCompletedTasks(known, previousContent, content) {
+    if (![REFLECTION_AUTO_START, REFLECTION_AUTO_END].every((mark) => String(content || "").includes(mark))) return [];
+    const listed = completedTasksInReflection(content);
+    return [...new Set([...(known || []), ...completedTasksInReflection(previousContent)])]
+      .filter((text) => !listed.includes(text));
+  }
+
   function buildAuditSegments(sums) {
     const categories = ["core", "maintenance", "rest", "distraction"];
     const used = categories.reduce(
@@ -548,6 +559,7 @@
     matchApiModelPreset,
     mergeCompletedTasksIntoReflection,
     completedTasksInReflection,
+    editedCompletedTasks,
     fallbackPlanItemsFromText,
     parsePlanItems,
     sanitizeChatHistory,
