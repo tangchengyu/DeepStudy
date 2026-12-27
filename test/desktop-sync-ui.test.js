@@ -20,6 +20,14 @@ const allRendererScripts = fs.readdirSync(renderer, { recursive: true })
   .map((name) => fs.readFileSync(path.join(renderer, name), "utf8"))
   .join("\n");
 
+// Texts of the panel live in the dictionary, so a text counts as shown when the script uses its key.
+const i18nScript = fs.readFileSync(path.join(renderer, "i18n.js"), "utf8");
+const chineseTexts = [...i18nScript.slice(0, i18nScript.indexOf('"en-US": {')).matchAll(/^\s+(\w+): "(.*)",?\r?$/gm)];
+function assertShows(source, text) {
+  const keys = chineseTexts.filter(([, , chinese]) => chinese.includes(text)).map(([, key]) => key);
+  assert.ok(keys.some((key) => source.includes(`"${key}"`)), `not shown: ${text}`);
+}
+
 test("desktop account panel includes enrollment, recovery, preview, conflicts, and explicit takeover", () => {
   for (const id of [
     "sync-account-open", "sync-modal", "sync-register", "sync-sign-in",
@@ -51,7 +59,7 @@ test("desktop account panel uses Turnstile config before auth and does not close
   assert.match(script, /syncConfig/);
   assert.match(script, /syncTurnstileVerify/);
   assert.match(script, /turnstileToken/);
-  assert.match(script, /同步服务未配置安全验证/);
+  assertShows(script, "同步服务未配置安全验证");
   assert.match(script, /resetTurnstileToken/);
   assert.doesNotMatch(script, /sync-turnstile-token/);
   assert.doesNotMatch(html, /src="desktop-turnstile\.js"/);
@@ -73,11 +81,11 @@ test("desktop account panel explains password rules and validates credentials be
 
 test("desktop first sync explains upload, download, writeback, and hides advanced sync until enrollment completes", () => {
   assert.match(html, /首次同步本机数据/);
-  assert.match(script, /本机旧数据/);
-  assert.match(script, /将上传到账号/);
-  assert.match(script, /将写回本机/);
+  assertShows(script, "本机旧数据");
+  assertShows(script, "将上传到账号");
+  assertShows(script, "将写回本机");
   assert.match(script, /manageSection\.hidden = !local\.enrollmentComplete/);
-  assert.match(script, /请先完成首次同步本机数据/);
+  assertShows(script, "请先完成首次同步本机数据");
   assert.match(script, /confirmImport\.textContent = previewConfirmLabel/);
 });
 
@@ -109,7 +117,7 @@ test("successful timer takeover hydrates and continues the matching local timer 
 
 test("recovery-code success requires explicit saved acknowledgement before the dialog closes", () => {
   assert.match(html, /id="sync-recovery-saved"/);
-  assert.match(script, /请先确认已离线保存恢复码/);
+  assertShows(script, "请先确认已离线保存恢复码");
   assert.match(script, /recoverySaved\.checked/);
   assert.ok((script.match(/if \(!mayCloseRecoveryNotice\(\)\) return;/g) || []).length >= 4);
 });
@@ -168,7 +176,7 @@ test("losing a timer lease pauses the old device before showing explicit takeove
   const blockedEnd = script.indexOf("onError:", blockedStart);
   const blocked = script.slice(blockedStart, blockedEnd);
   assert.match(blocked, /deepstudy:before-sync-apply/);
-  assert.match(blocked, /另一台设备正在计时/);
+  assertShows(blocked, "另一台设备正在计时");
   assert.match(timerRecoveryScript, /deepstudy:before-sync-apply[\s\S]*FocusMode\.pauseForSync\(\)[\s\S]*RestMode\.pauseForSync\(\)/);
 });
 
@@ -179,7 +187,7 @@ test("account transition pauses the engine and releases the old timer lease befo
   assert.ok(transition.indexOf('deepstudy:before-sync-apply') >= 0);
   assert.ok(transition.indexOf("await timerLease.release()") > transition.indexOf('deepstudy:before-sync-apply'));
   assert.ok(transition.indexOf("runProfileExclusive(work)") > transition.indexOf("await timerLease.release()"));
-  assert.match(transition, /计时器租约尚未安全释放/);
+  assertShows(transition, "计时器租约尚未安全释放");
 });
 
 test("conflicts safely render both complete payloads and use stable receipt operation IDs", () => {
@@ -187,11 +195,11 @@ test("conflicts safely render both complete payloads and use stable receipt oper
   assert.match(html, /id="sync-conflicts-keep-local"/);
   assert.match(html, /id="sync-conflicts-keep-remote"/);
   assert.match(script, /DeepStudyConflictView\.compareRecords/);
-  assert.match(script, /内容相同，仅同步版本信息不同/);
+  assertShows(script, "内容相同，仅同步版本信息不同");
   assert.match(script, /function renderConflictCount/);
   assert.match(script, /resolveAllConflicts/);
   assert.match(script, /await refreshConflicts\(\)/);
-  assert.match(script, /本机版本/);
-  assert.match(script, /云端版本/);
+  assertShows(script, "本机版本");
+  assertShows(script, "云端版本");
   assert.match(css, /\.sync-conflict-row\.is-different/);
 });

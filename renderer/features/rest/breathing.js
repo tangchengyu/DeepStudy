@@ -23,7 +23,7 @@ function createBreathing() {
   };
   const cuesPromise = fetch("assets/audio/breathing_cues.json").then(
     (response) => {
-      if (!response.ok) throw new Error("呼吸提示时间轴加载失败");
+      if (!response.ok) throw new Error(`Breathing captions: HTTP ${response.status}`);
       return response.json();
     },
   );
@@ -116,7 +116,8 @@ function createBreathing() {
     try {
       timeline = (await cuesPromise)[kind];
     } catch (error) {
-      $("#breathing-label").textContent = error.message;
+      console.warn("Loading the breathing captions failed:", error);
+      $("#breathing-label").textContent = tr("breathingLoadFailed");
       stage.hidden = false;
       return;
     }
@@ -129,6 +130,8 @@ function createBreathing() {
     audio.preservesPitch = false;
     audio.onended = stop;
     const circle = $("#breathing-circle");
+    // The voice is Chinese; the captions follow the language of the app.
+    const caption = (text) => timeline.translations?.[currentLocale()]?.[text] || text;
     const update = () => {
       if (activeRun !== runId || audio.paused) return;
       const currentTime = audio.currentTime;
@@ -148,13 +151,12 @@ function createBreathing() {
         Math.max(0, cue.end - currentTime) / timeline.playbackRate,
       );
       $("#breathing-label").textContent = cue.countdown
-        ? `${cue.label} ${secondsLeft}秒`
-        : cue.label;
-      const groupLabel = timeline.groupLabel || "组";
+        ? tr("breathingCountdown", { label: caption(cue.label), seconds: secondsLeft })
+        : caption(cue.label);
       const groupTotal = timeline.groupTotal || 3;
       $("#breathing-count").textContent = cue.group
-        ? `语音同步 · 第 ${cue.group} / ${groupTotal} ${groupLabel}`
-        : `语音同步 · ${cueIndex + 1} / ${timeline.cues.length}`;
+        ? tr("breathingRound", { round: cue.group, total: groupTotal, unit: caption(timeline.groupLabel) })
+        : tr("breathingStep", { step: cueIndex + 1, total: timeline.cues.length });
       circle.style.transform = `scale(${scale})`;
       frame = requestAnimationFrame(update);
     };

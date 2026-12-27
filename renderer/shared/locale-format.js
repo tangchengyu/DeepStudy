@@ -20,6 +20,11 @@ function currentLocale() {
   return window.DeepStudyI18n?.language?.() || "zh-CN";
 }
 
+/** A message from the main process or a sync module in the current language. */
+function localizeMessage(message) {
+  return window.DeepStudyMessages.translateMessage(message, currentLocale());
+}
+
 /** hh:mm:ss, optionally with hundredths. */
 function formatClock(ms, hundredths = false) {
   const n = Math.max(0, ms);

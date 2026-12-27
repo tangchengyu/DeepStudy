@@ -39,6 +39,7 @@ function refreshLocaleSensitiveViews() {
   FocusBall.refreshView();
   AppSettings.refreshLanguage();
   SoulQuotes.refreshLanguage();
+  AudioControls.refreshLanguage();
   Reflections.render();
 }
 

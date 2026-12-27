@@ -25,9 +25,9 @@ function normalizeExternalGatewayUrl(value) {
 
 /**
  * Human verification in the user's own browser.
- * @param {{ shell: Electron.Shell }} options
+ * @param {{ shell: Electron.Shell, translate: (text: string) => string }} options
  */
-function createTurnstile({ shell }) {
+function createTurnstile({ shell, translate }) {
   const pendingVerifications = new WeakMap();
 
   /**
@@ -54,6 +54,7 @@ function createTurnstile({ shell }) {
         openExternal: (url) => shell.openExternal(url),
         timeoutMs: TURNSTILE_VERIFY_TIMEOUT_MS,
         signal: controller.signal,
+        translate,
       });
     } finally {
       sender.off("destroyed", cancel);

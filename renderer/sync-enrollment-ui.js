@@ -39,6 +39,9 @@
   let sessionErrorVisible = false;
   let currentConflicts = [];
   let automaticConflictScan = null;
+  let automaticState = { phase: "preparing" };
+  let signedIn = false;
+  let shownPreview = null;
 
   function runProfileExclusive(work) {
     const result = profileOperation.then(work, work);
@@ -56,13 +59,13 @@
       if (event?.phase === "commit") {
         const done = Math.max(0, Number(event.nextIndex) || 0);
         const total = Math.max(done, Number(event.totalItems) || 0);
-        setStatus(`正在上传本机旧数据到账号：已提交 ${done}/${total} 条，请保持窗口打开。`);
+        setStatus(tr("syncUploading", { done, total }));
       } else if (event?.phase === "pull") {
-        setStatus(`正在从账号读回校验：已读取 ${Math.max(0, Number(event.nextIndex) || 0)} 条。`);
+        setStatus(tr("syncReadingBack", { count: Math.max(0, Number(event.nextIndex) || 0) }));
       } else if (event?.phase === "apply") {
-        setStatus(`正在写入本机并创建备份：已应用 ${Math.max(0, Number(event.nextIndex) || 0)} 条。`);
+        setStatus(tr("syncApplying", { count: Math.max(0, Number(event.nextIndex) || 0) }));
       } else if (event?.phase === "finish") {
-        setStatus("首次同步已完成，正在进入日常同步管理。");
+        setStatus(tr("syncFirstFinished"));
       }
     },
   });
@@ -82,11 +85,11 @@
       window.dispatchEvent(new CustomEvent("deepstudy:before-sync-apply"));
       window.dispatchEvent(new CustomEvent("deepstudy:timer-blocked", { detail: { timer: remote } }));
       timerSection.hidden = false;
-      timerSummary.textContent = "另一台设备正在计时；请明确点击“接管并继续”后再继续本机计时。";
+      timerSummary.textContent = tr("syncTimerElsewhere");
     },
-    onError: (error) => setStatus(`计时器同步未接管：${error?.message || error}`, true),
+    onError: (error) => setStatus(tr("syncTimerNotClaimed", { message: errorText(error) }), true),
     onOffline: (error) => window.dispatchEvent(new CustomEvent("deepstudy:timer-offline", {
-      detail: { message: error?.message || String(error) },
+      detail: { message: errorText(error) },
     })),
   });
   window.DeepStudyTimerLease = {
@@ -112,12 +115,12 @@
         window.dispatchEvent(new CustomEvent("deepstudy:before-sync-apply"));
         const timerReleased = await timerLease.release();
         if (!timerReleased) {
-          throw new Error("当前账号的计时器租约尚未安全释放；已暂停账号切换，请联网后重试。");
+          throw new Error(tr("syncLeaseNotReleased"));
         }
         await continuousSync.syncOnce();
         const settled = await controller.status();
         if (settled.outboxCount || settled.blockedConflictCount || settled.deferredPullCount) {
-          throw new Error("当前账号仍有未上传修改或待处理冲突；请先完成同步和冲突处理，再切换账号。");
+          throw new Error(tr("syncUnsettled"));
         }
       }
       return await runProfileExclusive(work);
@@ -127,6 +130,10 @@
         if (current.signedIn && current.enrollmentComplete) continuousSync.start();
       }).catch(() => {});
     }
+  }
+
+  function errorText(error) {
+    return localizeMessage(error?.message || String(error));
   }
 
   function setStatus(message, isError = false) {
@@ -142,7 +149,7 @@
     badge.textContent = String(count);
     badge.hidden = count === 0;
     accountButton.classList.toggle("has-conflicts", count > 0);
-    accountButton.setAttribute("aria-label", count > 0 ? `账号同步，${count} 条待处理冲突` : "账号同步");
+    accountButton.setAttribute("aria-label", count > 0 ? tr("syncButtonConflicts", { count }) : tr("accountSync"));
   }
 
   function scheduleAutomaticConflictScan() {
@@ -153,33 +160,49 @@
       .finally(() => { automaticConflictScan = null; });
   }
 
+  function clockTime(timestamp) {
+    return new Date(timestamp).toLocaleTimeString(currentLocale() === "en-US" ? "en-US" : undefined);
+  }
+
+  function automaticStatusText(state) {
+    if (state.phase === "retrying") {
+      return tr("syncRetrying", { message: formatSyncError(state.error), time: clockTime(state.retryAt) });
+    }
+    if (state.phase === "synced") {
+      let message = tr("syncSynced", { time: clockTime(state.lastSyncedAt) });
+      if (state.pendingCount) message += tr("syncPending", { count: state.pendingCount });
+      if (state.conflictCount) message += tr("syncConflicting", { count: state.conflictCount });
+      return message;
+    }
+    if (state.phase === "signed-out") return tr("syncNeedsSignIn");
+    if (state.phase === "not-enrolled") return tr("syncNeedsFirstSync");
+    if (state.phase === "preparing") return tr("syncPreparing");
+    return tr("syncChecking");
+  }
+
+  function showAutomaticStatus() {
+    const message = automaticStatusText(automaticState);
+    automaticStatus.textContent = message;
+    if (automaticState.phase !== "preparing") byId("sync-account-open").title = message;
+  }
+
   function renderAutomaticStatus(state) {
-    let message = "自动同步已开启，正在检查更新…";
+    automaticState = state.phase === "retrying" ? { ...state, retryAt: Date.now() + state.retryDelayMs } : state;
     let isError = false;
     if (state.phase === "retrying") {
-      const retryAt = new Date(Date.now() + state.retryDelayMs).toLocaleTimeString();
-      message = `${formatSyncError(state.error)} 本机数据已保留，将于 ${retryAt} 自动重试。`;
       isError = true;
     } else if (state.phase === "synced") {
-      const time = new Date(state.lastSyncedAt).toLocaleTimeString();
-      message = `自动同步已开启 · 最近已同步 ${time}`;
-      if (state.pendingCount) message += ` · ${state.pendingCount} 条修改等待上传`;
-      if (state.conflictCount) message += ` · ${state.conflictCount} 条冲突需要在“查看冲突”中选择保留版本`;
       isError = Boolean(state.conflictCount);
       renderConflictCount(state.conflictCount);
       if (state.conflictCount) scheduleAutomaticConflictScan();
       if (state.records?.length) notifySyncApplied();
-      if (sessionErrorVisible) setStatus("连接已恢复，账号正在自动同步。");
+      if (sessionErrorVisible) setStatus(tr("syncReconnected"));
     } else if (state.phase === "signed-out") {
-      message = "登录账号后可开启自动同步。";
       renderConflictCount(0);
       void refreshStatus();
-    } else if (state.phase === "not-enrolled") {
-      message = "完成一次首次同步后，将自动同步后续修改。";
     }
-    automaticStatus.textContent = message;
     automaticStatus.classList.toggle("error", isError);
-    byId("sync-account-open").title = message;
+    showAutomaticStatus();
   }
 
   function setBusy(button, busy) {
@@ -192,46 +215,47 @@
     turnstileStatus.classList.toggle("error", isError);
   }
 
-  function passwordRuleText(prefix = "密码") {
-    return `${prefix}需要 ${gatewayConfig.minimumPasswordLength}-128 个字符；可以使用字母、数字、符号或中文。`;
+  /** @param {"syncPassword" | "syncNewPassword"} field */
+  function passwordRuleText(field) {
+    return tr("syncPasswordRule", { field: tr(field), minimum: gatewayConfig.minimumPasswordLength });
   }
 
   function updatePasswordGuidance() {
     const passwordRule = byId("sync-password-rule");
     const newPasswordRule = byId("sync-new-password-rule");
-    if (passwordRule) passwordRule.textContent = passwordRuleText("密码");
-    if (newPasswordRule) newPasswordRule.textContent = passwordRuleText("新密码");
+    if (passwordRule) passwordRule.textContent = passwordRuleText("syncPassword");
+    if (newPasswordRule) newPasswordRule.textContent = passwordRuleText("syncNewPassword");
   }
 
-  function validateNewPassword(value, label = "密码") {
+  function validateNewPassword(value, field) {
     const length = String(value || "").length;
     if (length < gatewayConfig.minimumPasswordLength || length > 128) {
-      throw new Error(passwordRuleText(label));
+      throw new Error(passwordRuleText(field));
     }
   }
 
   function formatSyncError(error) {
     const rawCode = String(error?.code || error?.details?.error || error?.message || "");
     const messages = {
-      INVALID_PASSWORD: passwordRuleText("密码"),
-      INVALID_RECOVERY_REQUEST: `恢复信息不符合要求：请检查用户名、恢复码和新密码。${passwordRuleText("新密码")}`,
-      INVALID_USERNAME: "用户名格式不正确：请使用 3-30 位字母、数字、点或下划线。",
-      INVALID_CREDENTIALS: "用户名或密码不正确，请检查后重试。",
-      INVALID_RECOVERY_CODE: "恢复码不正确或已经使用过。",
-      TURNSTILE_REJECTED: "人机验证已过期或未通过，请重新打开浏览器验证。",
-      RATE_LIMITED: "操作太频繁，请稍后再试。",
-      USERNAME_EXISTS: "这个用户名已经被注册，请换一个用户名或直接登录。",
-      UNAUTHORIZED: "登录已过期，请重新登录，保存的本机数据会保留。",
-      INTERNAL_ERROR: "同步服务暂时不可用，请稍后重试。",
-      NETWORK_ERROR: "暂时无法连接同步服务，请检查网络连接。",
-      NETWORK_TIMEOUT: "同步服务响应超时，请稍后重试。",
-      SYNC_DAILY_READ_LIMIT: "同步服务今日读取额度已用完，额度恢复后会继续同步。",
-      SYNC_DAILY_WRITE_LIMIT: "同步服务今日写入额度已用完，额度恢复后会继续同步。",
-      SYNC_STORAGE_LIMIT: "同步服务存储空间已满，需要服务管理员处理后继续同步。本机资料仍然保留。",
-      REQUEST_TOO_LARGE: "本次同步数据超过单次传输限制。本机资料仍然保留，请联系维护者处理，无需反复退出账号。",
+      INVALID_PASSWORD: passwordRuleText("syncPassword"),
+      INVALID_RECOVERY_REQUEST: `${tr("syncErrorRecoveryRequest")}${passwordRuleText("syncNewPassword")}`,
+      INVALID_USERNAME: tr("syncErrorUsername"),
+      INVALID_CREDENTIALS: tr("syncErrorCredentials"),
+      INVALID_RECOVERY_CODE: tr("syncErrorRecoveryCode"),
+      TURNSTILE_REJECTED: tr("syncErrorTurnstile"),
+      RATE_LIMITED: tr("syncErrorRate"),
+      USERNAME_EXISTS: tr("syncErrorUsernameExists"),
+      UNAUTHORIZED: tr("syncErrorUnauthorized"),
+      INTERNAL_ERROR: tr("syncErrorInternal"),
+      NETWORK_ERROR: tr("syncErrorNetwork"),
+      NETWORK_TIMEOUT: tr("syncErrorTimeout"),
+      SYNC_DAILY_READ_LIMIT: tr("syncErrorReadLimit"),
+      SYNC_DAILY_WRITE_LIMIT: tr("syncErrorWriteLimit"),
+      SYNC_STORAGE_LIMIT: tr("syncErrorStorage"),
+      REQUEST_TOO_LARGE: tr("syncErrorTooLarge"),
     };
     const code = Object.keys(messages).find((key) => rawCode === key || new RegExp(`\\b${key}\\b`).test(rawCode));
-    return messages[code] || error?.message || String(error);
+    return messages[code] || errorText(error);
   }
 
   function shouldResetTurnstileAfterAuthError(error) {
@@ -252,7 +276,7 @@
     if (!turnstileToken) return;
     turnstileTokenTimer = setTimeout(() => {
       turnstileToken = "";
-      setTurnstileStatus("人机验证已过期，请重新打开浏览器验证。", true);
+      setTurnstileStatus(tr("syncTokenExpired"), true);
     }, 270000);
   }
 
@@ -260,17 +284,17 @@
     turnstileAction = action;
     rememberTurnstileToken("");
     if (!gatewayConfig.turnstileSiteKey) {
-      setTurnstileStatus("同步服务未配置安全验证，已阻止登录和注册。", true);
+      setTurnstileStatus(tr("syncNoSecurity"), true);
       if (turnstileOpen) turnstileOpen.disabled = true;
       return;
     }
     if (turnstileOpen) turnstileOpen.disabled = false;
-    setTurnstileStatus("点击登录会自动打开浏览器验证，验证通过后自动继续。注册或恢复密码请先验证。");
+    setTurnstileStatus(tr("syncVerifyHint"));
   }
 
   async function loadGatewayConfig() {
     const requestId = ++gatewayConfigRequest;
-    setTurnstileStatus("正在读取同步服务安全配置…");
+    setTurnstileStatus(tr("syncReadingConfig"));
     try {
       const config = await window.electronAPI.syncConfig({ gatewayUrl: byId("sync-gateway-url").value.trim() });
       if (requestId !== gatewayConfigRequest) return;
@@ -288,7 +312,7 @@
       updatePasswordGuidance();
       rememberTurnstileToken("");
       if (turnstileOpen) turnstileOpen.disabled = true;
-      setTurnstileStatus(error?.message || String(error), true);
+      setTurnstileStatus(errorText(error), true);
     }
   }
 
@@ -298,14 +322,14 @@
     gatewayConfig.turnstileSiteKey = "";
     rememberTurnstileToken("");
     turnstileOpen.disabled = true;
-    setTurnstileStatus("正在读取同步服务安全配置…");
+    setTurnstileStatus(tr("syncReadingConfig"));
     clearTimeout(gatewayConfigTimer);
     gatewayConfigTimer = setTimeout(() => { void loadGatewayConfig(); }, 350);
   }
 
   function authInput() {
-    if (!gatewayConfig.turnstileSiteKey) throw new Error("同步服务未配置安全验证，无法继续登录或注册。");
-    if (!turnstileToken) throw new Error("请先完成人机验证。");
+    if (!gatewayConfig.turnstileSiteKey) throw new Error(tr("syncNoSecurityContinue"));
+    if (!turnstileToken) throw new Error(tr("syncVerifyFirst"));
     return {
       gatewayUrl: byId("sync-gateway-url").value.trim(),
       username: byId("sync-username").value.trim(),
@@ -323,7 +347,7 @@
 
   function mayCloseRecoveryNotice() {
     if (!recoveryWrap.hidden && !recoverySaved.checked) {
-      setStatus("请先确认已离线保存恢复码。", true);
+      setStatus(tr("syncConfirmRecoverySaved"), true);
       return false;
     }
     return true;
@@ -338,7 +362,7 @@
 
   async function action(button, work, successText, options = {}) {
     setBusy(button, true);
-    setStatus(options.processingText || "处理中…");
+    setStatus(options.processingText || tr("syncProcessing"));
     try {
       const result = await work();
       setStatus(successText);
@@ -362,32 +386,38 @@
     }
   }
 
+  function showSessionBadge() {
+    sessionBadge.textContent = tr(signedIn ? "syncSignedIn" : "syncNotSignedIn");
+  }
+
   async function refreshStatus() {
     const local = await controller.status();
     renderCredentialState(local);
     renderConflictCount(local.blockedConflictCount);
     byId("sync-gateway-url").value ||= local.gatewayUrl || "";
     byId("sync-username").value ||= local.username || "";
-    const storageNote = local.credentialStorage?.warning ? ` ${local.credentialStorage.warning}` : "";
+    const storageNote = local.credentialStorage?.warning ? ` ${localizeMessage(local.credentialStorage.warning)}` : "";
     if (!local.signedIn) {
       authSection.hidden = false;
       importSection.hidden = true;
       manageSection.hidden = true;
-      sessionBadge.textContent = "尚未登录";
+      signedIn = false;
+      showSessionBadge();
       renderConflictCount(0);
-      setStatus(`尚未登录。${storageNote}`);
+      setStatus(`${tr("syncNotSignedInStatus")}${storageNote}`);
       timerSection.hidden = true;
       return;
     }
     authSection.hidden = true;
     importSection.hidden = Boolean(local.enrollmentComplete);
     manageSection.hidden = !local.enrollmentComplete;
-    sessionBadge.textContent = "已登录";
+    signedIn = true;
+    showSessionBadge();
     let session;
     try {
       session = await controller.session();
-      const nextStep = local.enrollmentComplete ? "" : "请先完成首次同步本机数据。";
-      setStatus(`已登录${session.user?.username ? `：${session.user.username}` : ""}。${nextStep}${storageNote}`);
+      const nextStep = local.enrollmentComplete ? "" : tr("syncFirstSyncNext");
+      setStatus(`${session.user?.username ? tr("syncSignedInAs", { name: session.user.username }) : tr("syncSignedInStatus")}${nextStep}${storageNote}`);
     } catch (error) {
       setStatus(formatSyncError(error), true);
       sessionErrorVisible = true;
@@ -403,9 +433,12 @@
       const timer = timerState.timer;
       timerSection.hidden = timerState.kind !== "other-device";
       if (timerState.kind === "other-device") {
-        timerSummary.textContent = `${timer.mode === "rest" ? "休息" : "专注"}模式 · ${Math.ceil(timer.remainingMs / 60000)} 分钟剩余`;
+        timerSummary.textContent = tr("syncTimerRemaining", {
+          mode: tr(timer.mode === "rest" ? "timerModeRest" : "timerModeFocus"),
+          minutes: Math.ceil(timer.remainingMs / 60000),
+        });
       } else if (timerState.kind === "expired" && !timerState.released) {
-        setStatus("本机上次计时已结束，但云端租约暂未释放；联网后将自动重试。", true);
+        setStatus(tr("syncTimerEnded"), true);
       }
     } catch (error) {
       setStatus(formatSyncError(error), true);
@@ -413,6 +446,7 @@
   }
 
   function renderPreview(preview) {
+    shownPreview = preview;
     const counts = preview?.counts || {};
     const local = Math.max(0, Number(counts.local) || 0);
     const cloud = Math.max(0, Number(counts.cloud) || 0);
@@ -423,17 +457,17 @@
     const upload = additions + conflicts;
     const writeback = merged || Math.max(local, cloud);
     const deferred = Math.max(0, Number(preview?.deferredRecords) || 0);
-    const deferredText = deferred > 0 ? `；图片分片 ${deferred} 条将在首次同步完成后自动分批上传` : "";
-    previewResult.textContent = `本机旧数据 ${local} 条；账号已有 ${cloud} 条；将上传到账号 ${upload} 条；将写回本机 ${writeback} 条；重复 ${duplicates} 条；需要手动比较 ${conflicts} 条${deferredText}。`;
+    const deferredText = deferred > 0 ? tr("syncDeferredImages", { count: deferred }) : "";
+    previewResult.textContent = tr("syncPreview", { local, cloud, upload, writeback, duplicates, conflicts, deferred: deferredText });
     confirmImport.textContent = previewConfirmLabel({ local, cloud, upload, writeback });
     confirmImport.disabled = false;
   }
 
   function previewConfirmLabel({ local, cloud, upload }) {
-    if (local === 0 && cloud > 0) return "下载账号数据到本机";
-    if (cloud === 0 && upload > 0) return "确认并合并到账号";
-    if (local > 0 && cloud > 0) return "确认合并并同步";
-    return "确认并完成首次同步";
+    if (local === 0 && cloud > 0) return tr("syncDownloadAccount");
+    if (cloud === 0 && upload > 0) return tr("syncMergeAccount");
+    if (local > 0 && cloud > 0) return tr("syncMergeBoth");
+    return tr("syncFinishFirst");
   }
 
   function conflictButton(label, className, onClick) {
@@ -446,7 +480,7 @@
   }
 
   function conflictValue(value) {
-    if (value === undefined) return "（不存在）";
+    if (value === undefined) return tr("syncMissingValue");
     if (value === null) return "null";
     return typeof value === "string" ? value : JSON.stringify(value, null, 2);
   }
@@ -503,7 +537,7 @@
           conflicts = Array.isArray(result.conflicts) ? result.conflicts : [];
         }
         if (settled.failed.length) {
-          setStatus(`${settled.failed.length} 条内容相同的旧冲突暂未自动收敛，请稍后重试。`, true);
+          setStatus(tr("syncSameUnsettled", { count: settled.failed.length }), true);
         }
       }
     }
@@ -514,7 +548,7 @@
     conflictProgress.textContent = "";
     if (!conflicts.length) {
       const empty = document.createElement("p");
-      empty.textContent = "没有待处理冲突。";
+      empty.textContent = tr("syncNoConflicts");
       conflictList.append(empty);
       return;
     }
@@ -529,7 +563,7 @@
       const labels = document.createElement("div");
       labels.className = "sync-conflict-row sync-conflict-labels";
       labels.append(document.createElement("span"));
-      for (const label of ["本机版本", "云端版本"]) {
+      for (const label of [tr("syncLocalVersion"), tr("syncCloudVersion")]) {
         const strong = document.createElement("strong");
         strong.textContent = label;
         labels.append(strong);
@@ -538,7 +572,7 @@
       if (comparison.contentEqual) {
         const notice = document.createElement("p");
         notice.className = "sync-conflict-equal";
-        notice.textContent = "内容相同，仅同步版本信息不同；DeepStudy 会安全采用云端同步状态。";
+        notice.textContent = tr("syncSameContent");
         comparisonPanel.append(notice);
       } else {
         appendComparisonRows(comparisonPanel, comparison.rows);
@@ -546,26 +580,26 @@
       const metadata = document.createElement("details");
       const metadataSummary = document.createElement("summary");
       const metadataRows = document.createElement("div");
-      metadataSummary.textContent = `同步信息差异（${comparison.metadataRows.length}）`;
+      metadataSummary.textContent = tr("syncMetadata", { count: comparison.metadataRows.length });
       appendComparisonRows(metadataRows, comparison.metadataRows, "is-metadata");
       metadata.append(metadataSummary, metadataRows);
       const full = document.createElement("details");
       const fullSummary = document.createElement("summary");
       const versions = document.createElement("div");
-      fullSummary.textContent = "查看完整数据";
+      fullSummary.textContent = tr("syncFullData");
       versions.className = "sync-conflict-versions";
-      appendFullRecord(versions, "本机版本", conflict.local);
-      appendFullRecord(versions, "云端版本", conflict.remote);
+      appendFullRecord(versions, tr("syncLocalVersion"), conflict.local);
+      appendFullRecord(versions, tr("syncCloudVersion"), conflict.remote);
       full.append(fullSummary, versions);
       const actions = document.createElement("div");
       actions.className = "sync-actions";
       actions.append(
-        conflictButton("保留云端", "secondary-btn", async (event) => {
-          const result = await action(event.currentTarget, () => runProfileExclusive(() => resolveConflictRecord(conflict, "keep_remote")), "冲突已解决。");
+        conflictButton(tr("syncKeepCloud"), "secondary-btn", async (event) => {
+          const result = await action(event.currentTarget, () => runProfileExclusive(() => resolveConflictRecord(conflict, "keep_remote")), tr("syncConflictResolved"));
           if (result) { await continuousSync.syncOnce(); notifySyncApplied(); await refreshConflicts(); }
         }),
-        conflictButton("保留本机", "primary-btn", async (event) => {
-          const result = await action(event.currentTarget, () => runProfileExclusive(() => resolveConflictRecord(conflict, "keep_local")), "本机版本已保存到云端。");
+        conflictButton(tr("syncKeepLocal"), "primary-btn", async (event) => {
+          const result = await action(event.currentTarget, () => runProfileExclusive(() => resolveConflictRecord(conflict, "keep_local")), tr("syncLocalSaved"));
           if (result) { await continuousSync.syncOnce(); notifySyncApplied(); await refreshConflicts(); }
         }),
       );
@@ -577,18 +611,18 @@
   async function resolveAllConflicts(resolution) {
     if (!currentConflicts.length) return;
     if (resolution === "keep_remote" && !window.confirm(
-      `全部保留云端会放弃 ${currentConflicts.length} 条记录尚未上传的本机修改，确认继续吗？`,
+      tr("syncKeepAllCloudConfirm", { count: currentConflicts.length }),
     )) return;
     setBusy(keepAllRemote, true);
     setBusy(keepAllLocal, true);
-    const choice = resolution === "keep_local" ? "本机" : "云端";
+    const choice = tr(resolution === "keep_local" ? "syncLocal" : "syncCloud");
     try {
       const settled = await window.DeepStudyConflictActions.resolveAllConflicts({
         conflicts: [...currentConflicts],
         resolution,
         resolve: (conflict, selected) => runProfileExclusive(() => resolveConflictRecord(conflict, selected)),
         onProgress: ({ completed, total }) => {
-          conflictProgress.textContent = `正在处理 ${completed}/${total}…`;
+          conflictProgress.textContent = tr("syncResolving", { completed, total });
         },
       });
       if (settled.resolved.length) {
@@ -597,9 +631,9 @@
       }
       await refreshConflicts({ autoResolve: false });
       if (settled.failed.length) {
-        setStatus(`已保留 ${settled.resolved.length} 条${choice}版本；${settled.failed.length} 条处理失败并已保留在列表中。`, true);
+        setStatus(tr("syncPartlyKept", { count: settled.resolved.length, choice, failed: settled.failed.length }), true);
       } else {
-        setStatus(`已将 ${settled.resolved.length} 条冲突全部保留为${choice}版本。`);
+        setStatus(tr("syncAllKept", { count: settled.resolved.length, choice }));
       }
     } finally {
       setBusy(keepAllRemote, false);
@@ -641,8 +675,8 @@
   turnstileCancel.addEventListener("click", cancelVerification);
 
   async function verifyInBrowser() {
-    if (verificationPending) throw new Error("请先完成已打开的浏览器验证。");
-    if (!gatewayConfig.turnstileSiteKey) throw new Error("安全配置尚未就绪，请检查同步地址和网络后重试。");
+    if (verificationPending) throw new Error(tr("syncFinishVerification"));
+    if (!gatewayConfig.turnstileSiteKey) throw new Error(tr("syncSecurityNotReady"));
     const request = gatewayConfigRequest;
     const attempt = { cancelled: false };
     verificationPending = attempt;
@@ -652,17 +686,17 @@
     turnstileOpen.hidden = true;
     turnstileCancel.hidden = false;
     rememberTurnstileToken("");
-    setTurnstileStatus("请等浏览器显示“现在可以关闭这个浏览器窗口”后再关闭页面。");
-    setStatus("等待浏览器返回验证结果，最多 2 分钟。若已提前关页，可取消验证后重试。");
+    setTurnstileStatus(tr("syncKeepBrowserOpen"));
+    setStatus(tr("syncWaitingBrowser"));
     try {
       const token = await window.electronAPI.syncTurnstileVerify({
         gatewayUrl: byId("sync-gateway-url").value.trim(),
         action: turnstileAction,
       });
-      if (attempt.cancelled || request !== gatewayConfigRequest || modal.hidden) throw new Error("验证已取消，请重新登录。");
-      if (!token) throw new Error("未收到验证结果，请重试。");
+      if (attempt.cancelled || request !== gatewayConfigRequest || modal.hidden) throw new Error(tr("syncVerificationCancelled"));
+      if (!token) throw new Error(tr("syncNoResult"));
       rememberTurnstileToken(token);
-      setTurnstileStatus("人机验证已完成，可以继续操作。");
+      setTurnstileStatus(tr("syncVerified"));
       return token;
     } catch (error) {
       if (request === gatewayConfigRequest) setTurnstileStatus(formatSyncError(error), true);
@@ -676,18 +710,18 @@
   }
 
   turnstileOpen?.addEventListener("click", (event) => {
-    void action(event.currentTarget, verifyInBrowser, "验证已完成。请点击登录、注册或重设密码继续。");
+    void action(event.currentTarget, verifyInBrowser, tr("syncVerifiedNext"));
   });
   recoverySaved.addEventListener("change", () => {
-    if (recoverySaved.checked) setStatus("恢复码已确认保存。请妥善保管，它只显示这一次。");
+    if (recoverySaved.checked) setStatus(tr("syncRecoveryConfirmed"));
   });
   byId("sync-register").addEventListener("click", async (event) => {
     if (!mayCloseRecoveryNotice()) return;
     const result = await action(event.currentTarget, () => {
       const input = authInput();
-      validateNewPassword(input.password, "密码");
+      validateNewPassword(input.password, "syncPassword");
       return runAuthTransition(() => controller.register(input));
-    }, "注册成功；请立即保存恢复码。", {
+    }, tr("syncRegistered"), {
       onError: (error) => { if (shouldResetTurnstileAfterAuthError(error)) resetTurnstileToken(); },
     });
     if (result?.recoveryCode) showRecoveryCode(result.recoveryCode);
@@ -698,7 +732,7 @@
       const state = await controller.status();
       if (state.signedIn && state.enrollmentComplete) continuousSync.start();
       deviceRetry.hidden = !result.deviceRegistrationWarning;
-      if (result.deviceRegistrationWarning) setStatus(`${result.deviceRegistrationWarning}；请点击“重试设备登记”。`, true);
+      if (result.deviceRegistrationWarning) setStatus(tr("syncRetryDevice", { message: localizeMessage(result.deviceRegistrationWarning) }), true);
     }
   });
   byId("sync-sign-in").addEventListener("click", async (event) => {
@@ -706,16 +740,16 @@
     const result = await action(event.currentTarget, async () => {
       const username = byId("sync-username").value.trim();
       const password = byId("sync-password").value;
-      if (!/^[a-z0-9_.]{3,30}$/i.test(username)) throw new Error("用户名应为 3-30 位字母、数字、点或下划线。");
-      if (!password) throw new Error("请输入密码。");
+      if (!/^[a-z0-9_.]{3,30}$/i.test(username)) throw new Error(tr("syncUsernameRule"));
+      if (!password) throw new Error(tr("syncEnterPassword"));
       if (!turnstileToken) await verifyInBrowser();
       const input = authInput();
       if (input.username !== username || input.password !== password) {
-        throw new Error("登录信息已修改，请确认后重新点击登录。");
+        throw new Error(tr("syncCredentialsChanged"));
       }
-      setStatus("正在登录…");
+      setStatus(tr("syncSigningIn"));
       return runAuthTransition(() => controller.signIn(input));
-    }, "登录成功。", {
+    }, tr("syncSignInDone"), {
       onError: (error) => { if (shouldResetTurnstileAfterAuthError(error)) resetTurnstileToken(); },
     });
     if (result) {
@@ -725,19 +759,19 @@
       const state = await controller.status();
       if (state.signedIn && state.enrollmentComplete) continuousSync.start();
       deviceRetry.hidden = !result.deviceRegistrationWarning;
-      if (result.deviceRegistrationWarning) setStatus(`${result.deviceRegistrationWarning}；请点击“重试设备登记”。`, true);
+      if (result.deviceRegistrationWarning) setStatus(tr("syncRetryDevice", { message: localizeMessage(result.deviceRegistrationWarning) }), true);
     }
   });
   byId("sync-sign-out").addEventListener("click", async (event) => {
     if (!mayCloseRecoveryNotice()) return;
-    const result = await action(event.currentTarget, () => runAuthTransition(() => controller.signOut()), "已退出账号。");
+    const result = await action(event.currentTarget, () => runAuthTransition(() => controller.signOut()), tr("syncSignedOut"));
     if (!result) return;
     showRecoveryCode("");
     deviceRetry.hidden = true;
     await refreshStatus();
   });
   deviceRetry.addEventListener("click", async (event) => {
-    const result = await action(event.currentTarget, () => controller.registerDevice(), "设备登记成功，可以继续同步。");
+    const result = await action(event.currentTarget, () => controller.registerDevice(), tr("syncDeviceRegistered"));
     if (result) deviceRetry.hidden = true;
   });
   byId("sync-recover").addEventListener("click", async (event) => {
@@ -745,7 +779,7 @@
     const result = await action(event.currentTarget, () => runAuthTransition(() => {
       const input = authInput();
       const newPassword = byId("sync-new-password").value;
-      validateNewPassword(newPassword, "新密码");
+      validateNewPassword(newPassword, "syncNewPassword");
       return controller.recover({
         gatewayUrl: input.gatewayUrl,
         username: input.username,
@@ -753,7 +787,7 @@
         newPassword,
         turnstileToken: input.turnstileToken,
       });
-    }), "密码已重设；请保存新的恢复码后重新登录。", {
+    }), tr("syncPasswordReset"), {
       onError: (error) => { if (shouldResetTurnstileAfterAuthError(error)) resetTurnstileToken(); },
     });
     if (result) {
@@ -764,37 +798,38 @@
     if (result?.recoveryCode) showRecoveryCode(result.recoveryCode);
   });
   byId("sync-import-preview").addEventListener("click", async (event) => {
-    const result = await action(event.currentTarget, () => runProfileExclusive(() => controller.previewFirstImport()), "预览完成，本机和账号数据尚未改动。");
+    const result = await action(event.currentTarget, () => runProfileExclusive(() => controller.previewFirstImport()), tr("syncPreviewDone"));
     if (result) renderPreview(result);
   });
   confirmImport.addEventListener("click", async (event) => {
-    const result = await action(event.currentTarget, () => runProfileExclusive(() => controller.commitFirstImport()), "首次同步、账号读回和本机校验均已完成。", {
-      processingText: "正在开始首次同步：会分批提交本机旧数据、读回账号数据并写回本机，请保持窗口打开。",
+    const result = await action(event.currentTarget, () => runProfileExclusive(() => controller.commitFirstImport()), tr("syncFirstVerified"), {
+      processingText: tr("syncFirstStarting"),
     });
     if (result) {
       confirmImport.disabled = true;
-      previewResult.textContent = `已应用 ${result.apply.appliedRecords} 条；本地备份编号：${result.apply.backupId}`;
+      shownPreview = null;
+      previewResult.textContent = tr("syncApplied", { count: result.apply.appliedRecords, id: result.apply.backupId });
       notifySyncApplied();
       await refreshStatus();
       continuousSync.start();
     }
   });
   byId("sync-pull").addEventListener("click", async (event) => {
-    const result = await action(event.currentTarget, () => continuousSync.syncOnce(), "云端数据已安全同步、备份并验证写回。", {
-      processingText: "正在同步：上传本地修改、拉取云端更新并写入本地。",
+    const result = await action(event.currentTarget, () => continuousSync.syncOnce(), tr("syncPulled"), {
+      processingText: tr("syncPulling"),
     });
     if (result?.skipped) {
       previewResult.textContent = "";
       await refreshStatus().catch(() => {});
       setStatus(result.skipped === "signed-out"
-        ? "未同步：本机尚未登录 DeepStudy 账号，请先登录。"
-        : "未同步：本机还没有完成首次同步，请先在下方预览并确认首次同步。", true);
+        ? tr("syncSkippedSignedOut")
+        : tr("syncSkippedFirstSync"), true);
       return;
     }
     if (result) {
-      previewResult.textContent = `同步完成：上传 ${result.mutations || 0} 条，拉取核对 ${result.records?.length || 0} 条。`;
+      previewResult.textContent = tr("syncCompleted", { uploaded: result.mutations || 0, checked: result.records?.length || 0 });
       if (result.conflictCount || result.pendingCount) {
-        setStatus(`本机仍有 ${result.pendingCount || 0} 条待上传修改、${result.conflictCount || 0} 条待处理冲突。请查看冲突并比较版本，尚未全部同步完成。`, true);
+        setStatus(tr("syncIncomplete", { pending: result.pendingCount || 0, conflicts: result.conflictCount || 0 }), true);
         notifySyncApplied();
       } else {
         notifySyncApplied({ closeModal: true });
@@ -802,18 +837,18 @@
     }
   });
   byId("sync-conflicts").addEventListener("click", async (event) => {
-    await action(event.currentTarget, refreshConflicts, "冲突列表已刷新。");
+    await action(event.currentTarget, refreshConflicts, tr("syncConflictsRefreshed"));
   });
   keepAllRemote.addEventListener("click", () => { void resolveAllConflicts("keep_remote"); });
   keepAllLocal.addEventListener("click", () => { void resolveAllConflicts("keep_local"); });
   byId("sync-backup-restore").addEventListener("click", async (event) => {
     const backupId = byId("sync-backup-id").value.trim();
-    if (!backupId) return setStatus("请输入备份编号。", true);
-    const result = await action(event.currentTarget, () => runProfileExclusive(() => controller.restoreBackup(backupId)), "备份已恢复并完成读取校验。");
+    if (!backupId) return setStatus(tr("syncEnterBackupId"), true);
+    const result = await action(event.currentTarget, () => runProfileExclusive(() => controller.restoreBackup(backupId)), tr("syncBackupRestored"));
     if (result) notifySyncApplied();
   });
   byId("sync-takeover").addEventListener("click", async (event) => {
-    const result = await action(event.currentTarget, () => controller.takeOverAndContinue(), "已接管远端计时器。");
+    const result = await action(event.currentTarget, () => controller.takeOverAndContinue(), tr("syncTakenOver"));
     if (result?.timer) {
       const local = await controller.status();
       timerLease.adopt(result.timer, local.scopeKey);
@@ -837,11 +872,23 @@
       continuousSync.wake();
     }
   });
+  // Everything else in the panel is written again when it is opened.
+  function refreshLanguage() {
+    updatePasswordGuidance();
+    if (!gatewayConfigRequest) setTurnstileStatus(tr("syncReadingConfig"));
+    showSessionBadge();
+    showAutomaticStatus();
+    renderConflictCount(byId("sync-conflict-count").textContent);
+    if (shownPreview) renderPreview(shownPreview);
+    else confirmImport.textContent = tr("syncConfirmImport");
+  }
+  window.addEventListener("deepstudy:language-changed", refreshLanguage);
+  refreshLanguage();
   void controller.status().then(async (state) => {
     renderCredentialState(state);
     if (state.signedIn && state.enrollmentComplete) {
       continuousSync.start();
       await refreshStatus();
     }
-  }).catch((error) => setStatus(error?.message || String(error), true));
+  }).catch((error) => setStatus(errorText(error), true));
 })();

@@ -19,10 +19,10 @@ function createAiSettings({ api }) {
   };
   function populatePresets() {
     const select = $("#long-api-model-preset");
-    select.replaceChildren(new Option("自定义模型", "custom"));
+    select.replaceChildren(new Option(tr("customModel"), "custom"));
     PlannerUtils.API_MODEL_PRESET_GROUPS.forEach((groupConfig) => {
       const group = document.createElement("optgroup");
-      group.label = groupConfig.label;
+      group.label = localizeMessage(groupConfig.label);
       groupConfig.presets.forEach((preset) => group.append(new Option(preset.label, preset.id)));
       select.append(group);
     });
@@ -39,8 +39,8 @@ function createAiSettings({ api }) {
     detachProfileIfChanged();
     setStatus(
       preset.model
-        ? `已选择 ${preset.provider} · ${preset.label}`
-        : `已选择 ${preset.provider} · 已填入最新 API Base URL`,
+        ? tr("presetSelected", { provider: preset.provider, label: preset.label })
+        : tr("presetUrlFilled", { provider: preset.provider }),
       "success",
     );
   }
@@ -53,7 +53,7 @@ function createAiSettings({ api }) {
       $("#long-api-key-row").hidden = false;
       $("#long-api-saved-hint").hidden = true;
       $("#long-api-delete").disabled = true;
-      setStatus("模型信息已修改，请输入 API Key 保存为新配置。");
+      setStatus(tr("modelChanged"));
     }
   }
   function renderSummary(config) {
@@ -62,7 +62,7 @@ function createAiSettings({ api }) {
   function populateProfiles(config) {
     profiles = config.apiProfiles || [];
     const select = $("#long-api-profile");
-    select.replaceChildren(new Option("新建 API 配置", ""));
+    select.replaceChildren(new Option(tr("newApiProfile"), ""));
     profiles.forEach((profile) => select.append(new Option(profile.label, profile.id)));
     select.value = config.activeApiProfileId || "";
     $("#long-api-delete").disabled = !select.value;
@@ -77,7 +77,7 @@ function createAiSettings({ api }) {
     $("#long-api-key-row").hidden = false;
     $("#long-api-saved-hint").hidden = true;
     $("#long-api-delete").disabled = true;
-    setStatus("正在新建 API 配置，请填写名称和 API Key。");
+    setStatus(tr("creatingProfile"));
     $("#long-api-label").focus();
   }
   function applyProfile() {
@@ -108,7 +108,8 @@ function createAiSettings({ api }) {
   }
   async function open() {
     modal.hidden = false;
-    setStatus("正在读取配置…");
+    populatePresets();
+    setStatus(tr("settingsReading"));
     try {
       const config = await refresh();
       populateProfiles(config);
@@ -135,7 +136,7 @@ function createAiSettings({ api }) {
   async function save() {
     const button = $("#long-ai-settings-save");
     button.disabled = true;
-    setStatus("正在保存…");
+    setStatus(tr("settingsSaving"));
     try {
       const config = await api.saveLongTaskAiConfig({
         mode: "api",
@@ -150,7 +151,7 @@ function createAiSettings({ api }) {
         systemPrompt: $("#long-system-prompt").value,
       });
       renderSummary(config);
-      setStatus("配置已保存，下一次对话生效。", "success");
+      setStatus(tr("longSettingsSaved"), "success");
       setTimeout(close, 400);
     } catch (error) { setStatus(error.message, "error"); }
     finally { button.disabled = false; }
@@ -159,9 +160,9 @@ function createAiSettings({ api }) {
     const profileId = $("#long-api-profile").value;
     const profile = profiles.find((item) => item.id === profileId);
     if (!profile) return;
-    if (!confirm(`删除已保存的 API 配置"${profile.label}"？`)) return;
+    if (!confirm(tr("deleteProfileConfirm", { name: profile.label }))) return;
     $("#long-api-delete").disabled = true;
-    setStatus("正在删除 API 配置…");
+    setStatus(tr("deletingProfile"));
     try {
       const config = await api.deleteLongTaskApiProfile(profileId);
       populateProfiles(config);
@@ -175,7 +176,7 @@ function createAiSettings({ api }) {
         $("#long-api-saved-hint").hidden = true;
       }
       renderSummary(config);
-      setStatus("API 配置已删除。", "success");
+      setStatus(tr("profileDeleted"), "success");
     } catch (error) { setStatus(error.message, "error"); }
     finally { $("#long-api-delete").disabled = !$("#long-api-profile").value; }
   }
@@ -193,7 +194,6 @@ function createAiSettings({ api }) {
   $("#long-api-model-preset").addEventListener("change", applyPreset);
   $("#long-api-base-url").addEventListener("input", () => { selectMatchingPreset(); detachProfileIfChanged(); });
   $("#long-api-model").addEventListener("input", () => { selectMatchingPreset(); detachProfileIfChanged(); });
-  populatePresets();
   refresh().catch((error) => { $("#long-ai-config-summary").textContent = error.message; });
   return { refresh, close };
 }

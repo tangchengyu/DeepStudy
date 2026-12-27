@@ -24,10 +24,10 @@
     const available = REQUIRED_METHODS.every(
       (name) => typeof electronAPI?.[name] === "function",
     );
-    const unavailable = () =>
-      Promise.reject(
-        new Error("请关闭当前页面，并从 deepstudy.exe 或桌面快捷方式启动应用。"),
-      );
+    const unavailable = () => {
+      const message = "请关闭当前页面，并从 deepstudy.exe 或桌面快捷方式启动应用。";
+      return Promise.reject(new Error(typeof localizeMessage === "function" ? localizeMessage(message) : message));
+    };
     const call = (name, ...args) =>
       available ? electronAPI[name](...args) : unavailable();
 

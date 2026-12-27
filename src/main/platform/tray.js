@@ -2,10 +2,10 @@
  * The tray icon and its menu.
  * @param {{
  *   Tray: typeof Electron.Tray, Menu: typeof Electron.Menu, nativeImage: typeof Electron.nativeImage,
- *   appIcon: object, onOpen: () => void, onOpenLongTasks: () => void, onQuit: () => void,
+ *   appIcon: object, translate: (text: string) => string, onOpen: () => void, onOpenLongTasks: () => void, onQuit: () => void,
  * }} options
  */
-function createAppTray({ Tray, Menu, nativeImage, appIcon, onOpen, onOpenLongTasks, onQuit }) {
+function createAppTray({ Tray, Menu, nativeImage, appIcon, translate, onOpen, onOpenLongTasks, onQuit }) {
   let tray;
 
   function trayImage(alerting = false) {
@@ -16,17 +16,21 @@ function createAppTray({ Tray, Menu, nativeImage, appIcon, onOpen, onOpenLongTas
     return nativeImage.createFromDataURL(`data:image/svg+xml,${svg}`).resize({ width: 16, height: 16 });
   }
 
+  function showMenu() {
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: translate("打开 DeepStudy"), click: onOpen },
+      { label: translate("长期任务"), click: onOpenLongTasks },
+      { type: "separator" },
+      { label: translate("退出"), click: onQuit },
+    ]));
+  }
+
   /** Shows the tray icon. Must run after Electron is ready; later calls do nothing. */
   function create() {
     if (tray) return;
     tray = new Tray(trayImage());
     tray.setToolTip("DeepStudy");
-    tray.setContextMenu(Menu.buildFromTemplate([
-      { label: "打开 DeepStudy", click: onOpen },
-      { label: "长期任务", click: onOpenLongTasks },
-      { type: "separator" },
-      { label: "退出", click: onQuit },
-    ]));
+    showMenu();
     tray.on("click", onOpen);
   }
 
@@ -35,7 +39,12 @@ function createAppTray({ Tray, Menu, nativeImage, appIcon, onOpen, onOpenLongTas
     tray?.setImage(trayImage(alerting));
   }
 
-  return { create, setAlerting };
+  /** Writes the menu again after the language has changed. */
+  function refreshLanguage() {
+    if (tray) showMenu();
+  }
+
+  return { create, refreshLanguage, setAlerting };
 }
 
 module.exports = { createAppTray };

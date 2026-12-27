@@ -191,6 +191,19 @@ function createReflections({ DailyPlan }) {
     return groups;
   }
 
+  const isCompletedTask = (item) => Boolean(item?.kind?.startsWith("completed-task"));
+
+  /** Text of an item for reading and editing. Completed tasks are always stored with the Chinese prefix. */
+  function shownContent(item) {
+    return isCompletedTask(item) ? String(item.content || "").replace(/^已完成：/gm, () => tr("completedPrefix")) : item.content;
+  }
+
+  function storedContent(item, text) {
+    if (!isCompletedTask(item) || currentLocale() !== "en-US") return text;
+    const prefix = tr("completedPrefix").trimEnd();
+    return text.split("\n").map((line) => (line.startsWith(prefix) ? `已完成：${line.slice(prefix.length).trimStart()}` : line)).join("\n");
+  }
+
   function render() {
     $("#reflection-count").textContent = `${input.value.length} / 300–500`;
     const root = $("#reflection-list");
@@ -209,7 +222,7 @@ function createReflections({ DailyPlan }) {
         dayItems.forEach((item) => {
           const entry = document.createElement("div");
           entry.className = `reflection-entry ${item.kind?.startsWith("completed-task") ? "auto-task" : ""}`;
-          entry.innerHTML = `<input type="checkbox" data-select-id="${escapeHTML(item.id)}" ${selectedIds.has(item.id) ? "checked" : ""}><p>${escapeHTML(item.content)}</p><div class="reflection-entry-actions"><button class="reflection-action edit" type="button" data-action="edit" data-id="${escapeHTML(item.id)}">${tr("edit")}</button><button class="reflection-action delete" type="button" data-action="delete" data-id="${escapeHTML(item.id)}">${tr("delete")}</button></div>`;
+          entry.innerHTML = `<input type="checkbox" data-select-id="${escapeHTML(item.id)}" ${selectedIds.has(item.id) ? "checked" : ""}><p>${escapeHTML(shownContent(item))}</p><div class="reflection-entry-actions"><button class="reflection-action edit" type="button" data-action="edit" data-id="${escapeHTML(item.id)}">${tr("edit")}</button><button class="reflection-action delete" type="button" data-action="delete" data-id="${escapeHTML(item.id)}">${tr("delete")}</button></div>`;
           day.append(entry);
         });
         root.append(day);
@@ -229,7 +242,7 @@ function createReflections({ DailyPlan }) {
           (item) => item.date === todayKey() && !item.kind?.startsWith("completed-task"),
         );
     if (existing) {
-      existing.content = content;
+      existing.content = storedContent(existing, content);
       existing.updatedAt = Date.now();
     } else
       items.push({
@@ -277,7 +290,7 @@ function createReflections({ DailyPlan }) {
     if (!item) return;
     if (button.dataset.action === "edit") {
       editingId = item.id;
-      input.value = item.content;
+      input.value = shownContent(item);
       input.focus();
       render();
       return;
@@ -312,31 +325,32 @@ function createReflections({ DailyPlan }) {
     writeJSON(KEYS.reflections, items);
     render();
   });
+  const exportLines = (item) => [tr("exportDay", { date: item.date }), shownContent(item), ""];
   $("#reflection-export-selected").addEventListener("click", async () => {
     if (!selectedIds.size) return alert(tr("selectToExport"));
     const selected = items.filter((item) => selectedIds.has(item.id)).sort((a, b) => a.date.localeCompare(b.date));
     const content = [
-      "专注力历史记录（已选）",
+      tr("exportSelectedTitle"),
       "",
-      ...selected.flatMap((x) => [`【${x.date}】`, x.content, ""]),
+      ...selected.flatMap(exportLines),
     ].join("\r\n");
     if (window.electronAPI)
       await window.electronAPI.saveFile({
         content,
-        defaultName: `专注力历史记录_${todayKey()}.txt`,
+        defaultName: tr("exportSelectedFile", { date: todayKey() }),
       });
   });
   $("#reflection-export").addEventListener("click", async () => {
     const all = [...items].sort((a, b) => a.date.localeCompare(b.date));
     const content = [
-      "专注力每日反思（全部历史记录）",
+      tr("exportAllTitle"),
       "",
-      ...all.flatMap((x) => [`【${x.date}】`, x.content, ""]),
+      ...all.flatMap(exportLines),
     ].join("\r\n");
     if (window.electronAPI)
       await window.electronAPI.saveFile({
         content,
-        defaultName: `专注力反思_${todayKey()}.txt`,
+        defaultName: tr("exportAllFile", { date: todayKey() }),
       });
   });
   loadCompletedLongTasks();

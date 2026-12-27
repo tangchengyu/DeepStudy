@@ -112,6 +112,18 @@ sequenceDiagram
   `long-tasks.js` 的全局 `render` 和 `saveDetailEdits`。改名前先查这两处。
 - 计时器有两份：主窗口内是 `features/focus/embedded-timers.js`，独立窗口是 `timer.js`。改一份时检查另一份。
 
+## 界面文字与翻译
+
+| 文字来自 | 写在哪里 | 怎样变成英文 |
+|---|---|---|
+| 页面 | `renderer/i18n.js` 的词典，中英文各一条 | 页面标记由 `apply()` 设置，脚本用 `tr("键名")` 读取 |
+| 主进程、同步模块、Node 工具函数 | 原处写中文，英文写在 `renderer/message-translations.js` | 主进程的错误经 `src/main/ipc/localized-ipc.js` 翻译；托盘、通知和对话框用传入的 `translate`；页面显示返回的提示或同步错误时用 `localizeMessage()` |
+| 呼吸练习的字幕 | `breathing_cues.json` 的 `translations` | `breathing.js` 按当前语言选取，语音仍是中文 |
+
+- 服务内部始终用中文原文，所以根据错误文字做的判断不受语言影响。
+- 切换语言时要重画的内容登记在 `app.js` 的 `refreshLocaleSensitiveViews`；账号同步面板自己监听 `deepstudy:language-changed`。
+- 漏写英文时，`test/message-translations.test.js` 和 `test/page-english.test.js` 会失败。
+
 ## 用户数据
 
 以下内容关系到旧版本用户升级，不能随意修改：
@@ -130,7 +142,7 @@ sequenceDiagram
 | 一条业务规则 | `src/main/services/` |
 | 一个新的本地文件 | `src/main/repositories/` 新模块，在 `main.js` 里传入 `userDataPath` |
 | 窗口、托盘、通知等系统能力 | `src/main/platform/` |
-| 界面文字 | `renderer/i18n.js`，中英文都要加 |
+| 界面文字 | 见“界面文字与翻译”，中英文都要加 |
 
 如果新文件放在 `src/` 和 `renderer/` 之外，还要加进 `package.json` 的 `build.files`，否则打包后会缺文件。
 

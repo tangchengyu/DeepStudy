@@ -30,7 +30,7 @@ function createAppSettings({ PlannerBridge }) {
     select.replaceChildren(new Option(tr("customModel"), "custom"));
     PlannerUtils.API_MODEL_PRESET_GROUPS.forEach((groupConfig) => {
       const group = document.createElement("optgroup");
-      group.label = groupConfig.label;
+      group.label = localizeMessage(groupConfig.label);
       groupConfig.presets.forEach((preset) => group.append(new Option(preset.label, preset.id)));
       select.append(group);
     });
@@ -167,7 +167,7 @@ function createAppSettings({ PlannerBridge }) {
       installButton.hidden = false;
       return;
     }
-    result.textContent = update.message || tr("upToDate");
+    result.textContent = localizeMessage(update.message) || tr("upToDate");
     installButton.hidden = true;
   }
   async function refreshCurrentVersion() {
@@ -315,8 +315,9 @@ function createAppSettings({ PlannerBridge }) {
         model: $("#api-model").value,
         apiKey: $("#api-key").value,
       });
-      setStatus(result.message, "success");
-      showAppAlert(tr("testSuccess"), result.message);
+      const message = localizeMessage(result.message);
+      setStatus(message, "success");
+      showAppAlert(tr("testSuccess"), message);
     } catch (error) {
       setStatus(error.message, "error");
       showAppAlert(tr("testFailed"), error.message);

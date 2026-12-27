@@ -3,8 +3,8 @@ const crypto = require("crypto");
 
 const CLOSE_GRACE_MS = 1000;
 
-function callbackPage(message) {
-  return `<!doctype html><meta charset="utf-8"><title>DeepStudy 安全验证</title><body style="font-family:system-ui,sans-serif;padding:32px;line-height:1.7"><h1>DeepStudy 安全验证</h1><p>${message}</p><p>现在可以关闭这个浏览器窗口，回到 DeepStudy。</p></body>`;
+function callbackPage(message, translate = (text) => text) {
+  return `<!doctype html><meta charset="utf-8"><title>${translate("DeepStudy 安全验证")}</title><body style="font-family:system-ui,sans-serif;padding:32px;line-height:1.7"><h1>${translate("DeepStudy 安全验证")}</h1><p>${translate(message)}</p><p>${translate("现在可以关闭这个浏览器窗口，回到 DeepStudy。")}</p></body>`;
 }
 
 /**
@@ -24,6 +24,7 @@ function waitForTurnstileCallback({
   closeGraceMs = CLOSE_GRACE_MS,
   randomUUID = () => crypto.randomUUID(),
   onListening,
+  translate,
 }) {
   const state = randomUUID();
 
@@ -48,23 +49,23 @@ function waitForTurnstileCallback({
         return;
       }
       if (requestUrl.searchParams.get("state") !== state) {
-        reply(400, "text/html; charset=utf-8", callbackPage("验证状态不匹配，请回到 DeepStudy 重新打开浏览器验证。"));
+        reply(400, "text/html; charset=utf-8", callbackPage("验证状态不匹配，请回到 DeepStudy 重新打开浏览器验证。", translate));
         settle(reject, new Error("人机验证状态不匹配。"));
         return;
       }
       const error = requestUrl.searchParams.get("error");
       if (error) {
-        reply(400, "text/html; charset=utf-8", callbackPage("人机验证失败，请回到 DeepStudy 重新尝试。"));
+        reply(400, "text/html; charset=utf-8", callbackPage("人机验证失败，请回到 DeepStudy 重新尝试。", translate));
         settle(reject, new Error(error));
         return;
       }
       const token = String(requestUrl.searchParams.get("token") || "").trim();
       if (!token) {
-        reply(400, "text/html; charset=utf-8", callbackPage("没有收到验证结果，请回到 DeepStudy 重新尝试。"));
+        reply(400, "text/html; charset=utf-8", callbackPage("没有收到验证结果，请回到 DeepStudy 重新尝试。", translate));
         settle(reject, new Error("没有收到人机验证结果。"));
         return;
       }
-      reply(200, "text/html; charset=utf-8", callbackPage("验证完成。"));
+      reply(200, "text/html; charset=utf-8", callbackPage("验证完成。", translate));
       settle(resolve, token);
     });
 

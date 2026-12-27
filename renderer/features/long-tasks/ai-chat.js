@@ -33,7 +33,7 @@ function setupAiChat({ api, getTasks }) {
       chatHistory.push({
         role: "assistant",
         content: result.fallback
-          ? `${result.warning}\n${tr("changesReady", { count: pendingOperations.length })}${tr("changesCheck")}`
+          ? `${localizeMessage(result.warning)}\n${tr("changesReady", { count: pendingOperations.length })}${tr("changesCheck")}`
           : tr("changesReady", { count: pendingOperations.length }),
       });
       renderMessages();

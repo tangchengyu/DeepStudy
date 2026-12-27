@@ -2,7 +2,8 @@
 
 /**
  * Connects the panel and loads the custom tracks.
- * @returns {{ isAudible(): boolean }} Whether a track is playing at a volume above zero.
+ * @returns {{ isAudible(): boolean, refreshLanguage(): void }} isAudible() tells whether a track is
+ *   playing at a volume above zero.
  */
 function createAudioControls() {
   const defaultTracks = [
@@ -307,5 +308,10 @@ function createAudioControls() {
     const player = track && playerForExistingTrack(track);
     return Boolean(player) && !player.paused && volume > 0;
   }
-  return { isAudible };
+  /** Writes the track names and the mute button again after the language has changed. */
+  function refreshLanguage() {
+    renderTracks();
+    applyVolume();
+  }
+  return { isAudible, refreshLanguage };
 }

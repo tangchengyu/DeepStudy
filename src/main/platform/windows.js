@@ -35,11 +35,11 @@ function attachWindowLoadDiagnostics(window, label) {
  * @param {{
  *   BrowserWindow: typeof Electron.BrowserWindow, appRoot: string, appIcon: object,
  *   runWhenAppReady: (callback: () => unknown) => Promise<unknown>,
- *   isQuitting: () => boolean, onMainWindowShown: () => void, onLongTasksOpening: () => void,
+ *   isQuitting: () => boolean, translate: (text: string) => string, onMainWindowShown: () => void, onLongTasksOpening: () => void,
  * }} options
  *   isQuitting decides whether closing the main window hides it or really closes it.
  */
-function createWindows({ BrowserWindow, appRoot, appIcon, runWhenAppReady, isQuitting, onMainWindowShown, onLongTasksOpening }) {
+function createWindows({ BrowserWindow, appRoot, appIcon, runWhenAppReady, isQuitting, translate, onMainWindowShown, onLongTasksOpening }) {
   let mainWindow;
   let longTasksWindow;
   let _minimizedByCode = false;
@@ -173,7 +173,7 @@ function createWindows({ BrowserWindow, appRoot, appIcon, runWhenAppReady, isQui
       minWidth: 820,
       minHeight: 600,
       show: false,
-      title: "长期任务备忘录",
+      title: translate("长期任务备忘录"),
       backgroundColor: "#f0f7f4",
       icon: appIcon.filePath(),
       webPreferences: { preload: path.join(appRoot, "preload.js"), contextIsolation: true, nodeIntegration: false },
@@ -212,7 +212,7 @@ function createWindows({ BrowserWindow, appRoot, appIcon, runWhenAppReady, isQui
       minHeight: 520,
       show: false,
       alwaysOnTop: true,
-      title: mode === "stopwatch" ? "秒表" : "倒计时",
+      title: translate(mode === "stopwatch" ? "秒表" : "倒计时"),
       backgroundColor: "#f0f7f4",
       icon: appIcon.filePath(),
       webPreferences: {

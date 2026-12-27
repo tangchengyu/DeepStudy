@@ -26,6 +26,8 @@ const { createNoiseService } = require("./src/main/services/noise-service");
 const { createReminderService } = require("./src/main/services/reminder-service");
 const { createAiSettingsRepository } = require("./src/main/repositories/ai-settings-repository");
 const { createAppPreferencesRepository } = require("./src/main/repositories/app-preferences-repository");
+const { translateMessage } = require("./renderer/message-translations");
+const { createLocalizedIpcMain } = require("./src/main/ipc/localized-ipc");
 const { createFocusBallPositionRepository } = require("./src/main/repositories/focus-ball-position-repository");
 const { createLongTaskImageRepository } = require("./src/main/repositories/long-task-image-repository");
 const { createLongTaskRepository } = require("./src/main/repositories/long-task-repository");
@@ -125,8 +127,11 @@ const appPreferences = createAppPreferencesService({
   onChanged: (preferences) => {
     windows.getMainWindow()?.webContents.send("app:preferences-changed", preferences);
     windows.getLongTasksWindow()?.webContents.send("app:preferences-changed", preferences);
+    tray.refreshLanguage();
   },
 });
+const translate = (message) => translateMessage(message, appPreferences.get().language);
+const localizedIpcMain = createLocalizedIpcMain({ ipcMain, translate });
 const aiPrompts = createAiPrompts({ getLanguage: () => appPreferences.get().language });
 const aiSettings = createAiSettingsService({
   repository: createAiSettingsRepository({ userDataPath }),
@@ -159,6 +164,7 @@ const windows = createWindows({
   appIcon,
   runWhenAppReady,
   isQuitting: () => quitting,
+  translate,
   onMainWindowShown: () => focusBall.close(),
   onLongTasksOpening: reminders.acknowledge,
 });
@@ -167,6 +173,7 @@ const tray = createAppTray({
   Menu,
   nativeImage,
   appIcon,
+  translate,
   onOpen: windows.showMainWindow,
   onOpenLongTasks: windows.openLongTasksWindow,
   onQuit: quit,
@@ -175,6 +182,7 @@ const reminderAlerts = createReminderAlerts({
   Notification,
   tray,
   getMainWindow: windows.getMainWindow,
+  translate,
   onOpen: windows.openLongTasksWindow,
 });
 const focusBall = createFocusBallController({
@@ -185,17 +193,17 @@ const focusBall = createFocusBallController({
   windows,
 });
 const updates = createUpdates({ app, shell, fetch: (...args) => net.fetch(...args), quit });
-const turnstile = createTurnstile({ shell });
+const turnstile = createTurnstile({ shell, translate });
 const noise = createNoiseService({ repository: createNoiseRepository({ userDataPath }) });
-const textFileExport = createTextFileExport({ dialog, getMainWindow: windows.getMainWindow });
+const textFileExport = createTextFileExport({ dialog, getMainWindow: windows.getMainWindow, translate });
 
-registerLongTasksIpc({ ipcMain, longTasks, longTaskAi, aiSettings, reminders, openWindow: () => windows.openLongTasksWindow() });
-registerDailyPlanIpc({ ipcMain, addToDailyPlan: (task) => windows.getMainWindow()?.webContents.send("daily-plan:add-task", task) });
+registerLongTasksIpc({ ipcMain: localizedIpcMain, longTasks, longTaskAi, aiSettings, reminders, openWindow: () => windows.openLongTasksWindow() });
+registerDailyPlanIpc({ ipcMain: localizedIpcMain, addToDailyPlan: (task) => windows.getMainWindow()?.webContents.send("daily-plan:add-task", task) });
 registerSyncIpc({ ipcMain, desktopSyncService, syncCredentialStore, legacyBackupStore, turnstile, onLongTasksChanged: broadcastLongTasks });
 registerWindowIpc({ ipcMain, windows, focusBall });
-registerPlannerIpc({ ipcMain, aiSettings, aiClient });
-registerAppIpc({ ipcMain, app, shell, windows, appPreferences, aiClient, updates, textFileExport });
-registerNoiseIpc({ ipcMain, noise });
+registerPlannerIpc({ ipcMain: localizedIpcMain, aiSettings, aiClient });
+registerAppIpc({ ipcMain: localizedIpcMain, app, shell, windows, appPreferences, aiClient, updates, textFileExport });
+registerNoiseIpc({ ipcMain: localizedIpcMain, noise });
 
 app.on("second-instance", () => {
   windows.showMainWindow();
