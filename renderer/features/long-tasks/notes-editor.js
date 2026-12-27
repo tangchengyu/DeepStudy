@@ -378,25 +378,10 @@ function createNotesEditor({ api, NoteImages, getViewState, saveDetailEdits }) {
   function moveMarkdownLineByKeyboard(line, direction) {
     const target = direction > 0 ? line.nextElementSibling : line.previousElementSibling;
     if (!target?.classList.contains("markdown-line")) return false;
+    // Read the column first: focusing the other line redraws this one.
+    const column = caretOffset(line);
     target.focus();
-    startMarkdownLineEdit(target, caretOffset(line));
-    return true;
-  }
-
-  function indentMarkdownLine(line, direction) {
-    const raw = String(line.dataset.raw || line.textContent || "");
-    const next = direction > 0
-      ? `  ${raw}`
-      : raw.replace(/^(?: {1,2}|\t)/, "");
-    if (next === raw) return false;
-    line.dataset.raw = next;
-    if (line.classList.contains("editing")) {
-      line.textContent = next;
-      requestAnimationFrame(() => placeCaretAt(line, line.textContent.length));
-    }
-    else {
-      renderMarkdownLine(line);
-    }
+    startMarkdownLineEdit(target, column);
     return true;
   }
 

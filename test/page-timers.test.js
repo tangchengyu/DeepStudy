@@ -57,6 +57,21 @@ test("a focus session counts down, pauses, continues and keeps only the focused 
   assert.deepEqual(page.published().filter(({ action }) => action !== "heartbeat").map(({ action }) => action), ["update", "update", "release"]);
 });
 
+test("a reset right after the end does not save the finished session twice", async () => {
+  const page = await openTimers();
+  await page.click("#focus-start");
+  await page.advance(25 * MINUTE + 300);
+  await page.click("#focus-reset");
+  await page.advance(2000);
+  assert.deepEqual(page.stored(SESSIONS).map(({ completed, focusedMs }) => [completed, focusedMs]), [[true, 25 * MINUTE]]);
+  assert.equal(page.mode(), "rest");
+  await page.click('.mode-tab[data-mode="focus"]');
+  await page.click("#focus-start");
+  await page.advance(MINUTE);
+  await page.click("#focus-reset");
+  assert.deepEqual(page.stored(SESSIONS).map(({ completed }) => completed), [true, false]);
+});
+
 test("finishing a focus session rings, saves it and opens rest after 900 ms", async () => {
   const page = await openTimers();
   await page.click("#focus-start");

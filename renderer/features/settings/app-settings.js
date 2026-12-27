@@ -4,7 +4,7 @@
  * Connects the settings window and loads the saved configuration.
  * @param {object} deps
  * @param {object} deps.PlannerBridge Result of ElectronBridge.createElectronBridge(); its calls reject with a readable message.
- * @returns {{ open(section?: string): Promise<void>, close(): void, refreshSummary(): Promise<object> }}
+ * @returns {{ open(section?: string): Promise<void>, close(): void, refreshSummary(): Promise<object>, refreshLanguage(): void }}
  */
 function createAppSettings({ PlannerBridge }) {
   const modal = $("#planner-settings-modal");
@@ -27,7 +27,7 @@ function createAppSettings({ PlannerBridge }) {
 
   function populateApiPresets() {
     const select = $("#api-model-preset");
-    select.replaceChildren(new Option("自定义模型", "custom"));
+    select.replaceChildren(new Option(tr("customModel"), "custom"));
     PlannerUtils.API_MODEL_PRESET_GROUPS.forEach((groupConfig) => {
       const group = document.createElement("optgroup");
       group.label = groupConfig.label;
@@ -36,15 +36,15 @@ function createAppSettings({ PlannerBridge }) {
     });
   }
   function sectionTitle(section) {
-    return ({
-      general: "常规与语言",
-      api: "新建 API 配置",
-      "daily-ai": "每日任务 AI",
-      "long-ai": "长期任务 AI",
-      soul: "灵魂按摩间",
-      updates: "检查更新",
-      help: "使用教程",
-    })[section] || "常规与语言";
+    return tr(({
+      general: "navGeneral",
+      api: "navApi",
+      "daily-ai": "navDailyAi",
+      "long-ai": "navLongAi",
+      soul: "navSoul",
+      updates: "navUpdates",
+      help: "navHelp",
+    })[section] || "navGeneral");
   }
   function selectSection(section = "general") {
     const target = $(".settings-section[data-section=\"" + section + "\"]") ? section : "general";
@@ -66,7 +66,7 @@ function createAppSettings({ PlannerBridge }) {
     $("#api-key-entry").hidden = hasSavedProfile && !showKeyInput;
     if (!showKeyInput) $("#api-key").value = "";
   }
-  function populateProfileSelect(select, activeId = "", firstLabel = "选择已保存 API") {
+  function populateProfileSelect(select, activeId = "", firstLabel = tr("selectSavedApi")) {
     select.replaceChildren(new Option(firstLabel, ""));
     apiProfiles.forEach((profile) =>
       select.append(new Option(profile.label, profile.id)),
@@ -77,7 +77,7 @@ function createAppSettings({ PlannerBridge }) {
     const merged = new Map();
     [...(dailyConfig?.apiProfiles || []), ...(longConfig?.apiProfiles || [])].forEach((profile) => merged.set(profile.id, profile));
     apiProfiles = [...merged.values()];
-    populateProfileSelect($("#api-profile-select"), dailyConfig?.activeApiProfileId || "", "新建 API 配置");
+    populateProfileSelect($("#api-profile-select"), dailyConfig?.activeApiProfileId || "", tr("navApi"));
     populateProfileSelect($("#daily-ai-profile-select"), dailyConfig?.activeApiProfileId || "");
     populateProfileSelect($("#long-ai-profile-select-main"), longConfig?.activeApiProfileId || "");
     $("#api-profile-delete").disabled = !$("#api-profile-select").value;
@@ -94,7 +94,7 @@ function createAppSettings({ PlannerBridge }) {
     $("#api-key").value = "";
     $("#api-profile-delete").disabled = true;
     renderCredentialState(true);
-    setStatus("正在新建 API 配置，请填写名称和 API Key。", "");
+    setStatus(tr("newApiStatus"));
     $("#api-profile-name").focus();
   }
   function applySavedProfile() {
@@ -114,7 +114,7 @@ function createAppSettings({ PlannerBridge }) {
     selectMatchingApiPreset();
     renderCredentialState(false);
     $("#api-profile-delete").disabled = false;
-    setStatus(`已选择"${profile.label}"，可直接保存并使用。`, "success");
+    setStatus(tr("selectedProfile", { name: profile.label }), "success");
   }
   function detachSavedProfileIfChanged() {
     if (!$("#api-profile-select").value) return;
@@ -127,7 +127,7 @@ function createAppSettings({ PlannerBridge }) {
       $("#api-profile-select").value = "";
       $("#api-profile-name").value = "";
       renderCredentialState(true);
-      setStatus("模型信息已修改，请输入 API Key 保存为新配置。", "");
+      setStatus(tr("modelChanged"));
     }
   }
   function applyApiPreset() {
@@ -143,8 +143,8 @@ function createAppSettings({ PlannerBridge }) {
     detachSavedProfileIfChanged();
     setStatus(
       preset.model
-        ? `已选择 ${preset.provider} · ${preset.label}`
-        : `已选择 ${preset.provider} · 已填入最新 API Base URL`,
+        ? tr("presetSelected", { provider: preset.provider, label: preset.label })
+        : tr("presetUrlFilled", { provider: preset.provider }),
       "success",
     );
   }
@@ -158,27 +158,27 @@ function createAppSettings({ PlannerBridge }) {
     const result = $("#app-update-result");
     const installButton = $("#app-update-install");
     if (!update) {
-      result.textContent = "点击“检查更新”获取 GitHub Release 上的最新版本。";
+      result.textContent = tr("updateHint");
       installButton.hidden = true;
       return;
     }
     if (update.available) {
-      result.textContent = `发现新版本 ${update.latestVersion}：${update.assetName || "安装包"}。点击“立即更新”会下载安装包并打开安装程序。`;
+      result.textContent = tr("updateFound", { version: update.latestVersion, asset: update.assetName || tr("installerName") });
       installButton.hidden = false;
       return;
     }
-    result.textContent = update.message || "当前已是最新版本。";
+    result.textContent = update.message || tr("upToDate");
     installButton.hidden = true;
   }
   async function refreshCurrentVersion() {
     try {
       $("#app-update-current-version").textContent = await PlannerBridge.getCurrentVersion();
     } catch {
-      $("#app-update-current-version").textContent = "无法读取";
+      $("#app-update-current-version").textContent = tr("versionUnreadable");
     }
   }
   function renderSummary(config) {
-    $("#planner-config").textContent = `${config.api.model || "未配置"} · API 运行`;
+    $("#planner-config").textContent = `${config.api.model || tr("notConfigured")} · ${tr("apiReady")}`;
   }
   async function refreshSummary() {
     const config = await PlannerBridge.getPlannerConfig();
@@ -208,7 +208,7 @@ function createAppSettings({ PlannerBridge }) {
   }
   async function open(section = "general") {
     modal.hidden = false;
-    setStatus("正在读取配置…");
+    setStatus(tr("readingConfig"));
     try {
       await refreshAll();
       setStatus("");
@@ -239,7 +239,7 @@ function createAppSettings({ PlannerBridge }) {
   async function saveApiConfig() {
     const button = $("#planner-settings-save");
     button.disabled = true;
-    setStatus("正在保存…");
+    setStatus(tr("saving"));
     try {
       const config = await PlannerBridge.savePlannerConfig({
         mode: "api",
@@ -257,7 +257,7 @@ function createAppSettings({ PlannerBridge }) {
       longConfig = await PlannerBridge.getLongTaskAiConfig();
       renderSummary(config);
       populateSavedProfiles();
-      setStatus("API 配置已保存。", "success");
+      setStatus(tr("savedApiStatus"), "success");
     } catch (error) {
       setStatus(error.message, "error");
     } finally {
@@ -266,7 +266,7 @@ function createAppSettings({ PlannerBridge }) {
   }
   async function saveDailyAiConfig() {
     $("#daily-ai-save").disabled = true;
-    setStatus("正在保存每日任务 AI 设置…");
+    setStatus(tr("savingDailyAi"));
     try {
       dailyConfig = await PlannerBridge.savePlannerConfig({
         mode: "api",
@@ -275,7 +275,7 @@ function createAppSettings({ PlannerBridge }) {
       });
       renderSummary(dailyConfig);
       populateSavedProfiles();
-      setStatus("每日任务 AI 设置已保存。", "success");
+      setStatus(tr("savedDailyAi"), "success");
     } catch (error) {
       setStatus(error.message, "error");
     } finally {
@@ -284,7 +284,7 @@ function createAppSettings({ PlannerBridge }) {
   }
   async function saveLongAiConfig() {
     $("#long-ai-save-main").disabled = true;
-    setStatus("正在保存长期任务 AI 设置…");
+    setStatus(tr("savingLongAi"));
     try {
       longConfig = await PlannerBridge.saveLongTaskAiConfig({
         mode: "api",
@@ -292,7 +292,7 @@ function createAppSettings({ PlannerBridge }) {
         systemPrompt: $("#long-system-prompt-main").value,
       });
       populateSavedProfiles();
-      setStatus("长期任务 AI 设置已保存。", "success");
+      setStatus(tr("savedLongAi"), "success");
     } catch (error) {
       setStatus(error.message, "error");
     } finally {
@@ -307,7 +307,7 @@ function createAppSettings({ PlannerBridge }) {
   }
   async function testApi() {
     $("#api-test").disabled = true;
-    setStatus("正在测试 API…");
+    setStatus(tr("testingApi"));
     try {
       const result = await PlannerBridge.testApiConfig({
         profileId: $("#api-profile-select").value,
@@ -316,10 +316,10 @@ function createAppSettings({ PlannerBridge }) {
         apiKey: $("#api-key").value,
       });
       setStatus(result.message, "success");
-      showAppAlert("验证成功", result.message);
+      showAppAlert(tr("testSuccess"), result.message);
     } catch (error) {
       setStatus(error.message, "error");
-      showAppAlert("验证失败", error.message);
+      showAppAlert(tr("testFailed"), error.message);
     } finally {
       $("#api-test").disabled = false;
     }
@@ -327,12 +327,12 @@ function createAppSettings({ PlannerBridge }) {
   async function checkForUpdates() {
     $("#app-update-check").disabled = true;
     $("#app-update-install").hidden = true;
-    $("#app-update-result").textContent = "正在检查 GitHub Release…";
-    setStatus("正在检查更新…");
+    $("#app-update-result").textContent = tr("checkingRelease");
+    setStatus(tr("checkingUpdates"));
     try {
       const update = await PlannerBridge.checkForUpdates();
       renderUpdateResult(update);
-      setStatus(update.available ? `发现新版本 ${update.latestVersion}。` : "当前已是最新版本。", update.available ? "success" : "");
+      setStatus(update.available ? tr("updateFoundStatus", { version: update.latestVersion }) : tr("upToDate"), update.available ? "success" : "");
     } catch (error) {
       latestUpdate = null;
       $("#app-update-result").textContent = error.message || String(error);
@@ -344,15 +344,15 @@ function createAppSettings({ PlannerBridge }) {
   async function installUpdate() {
     if (!latestUpdate?.available) return;
     $("#app-update-install").disabled = true;
-    $("#app-update-result").textContent = "正在下载更新安装包，请稍候…";
-    setStatus("正在下载并打开更新安装包…");
+    $("#app-update-result").textContent = tr("downloadingUpdate");
+    setStatus(tr("openingUpdate"));
     try {
       const result = await PlannerBridge.installUpdate();
       renderUpdateResult(result);
       $("#app-update-result").textContent = result.opened
-        ? "安装包已打开，请按系统提示完成更新。"
-        : "当前已是最新版本。";
-      setStatus("安装包已打开。", "success");
+        ? tr("installerOpened")
+        : tr("upToDate");
+      setStatus(tr("installerOpenedStatus"), "success");
     } catch (error) {
       $("#app-update-result").textContent = error.message || String(error);
       setStatus(error.message || String(error), "error");
@@ -365,9 +365,9 @@ function createAppSettings({ PlannerBridge }) {
     const profileId = select.value;
     const profile = profileById(profileId);
     if (!profile) return;
-    if (!confirm(`删除已保存的 API 配置"${profile.label}"？`)) return;
+    if (!confirm(tr("deleteApiConfirm", { name: profile.label }))) return;
     $("#api-profile-delete").disabled = true;
-    setStatus("正在删除 API 配置…");
+    setStatus(tr("deletingApi"));
     try {
       const config = await PlannerBridge.deletePlannerApiProfile(profileId);
       dailyConfig = config;
@@ -382,7 +382,7 @@ function createAppSettings({ PlannerBridge }) {
         renderCredentialState(true);
       }
       renderSummary(dailyConfig);
-      setStatus("API 配置已删除。", "success");
+      setStatus(tr("deletedApi"), "success");
     } catch (error) {
       setStatus(error.message, "error");
     } finally {
@@ -430,7 +430,7 @@ function createAppSettings({ PlannerBridge }) {
       if (!$("#long-system-prompt-main").value.trim() || $("#long-system-prompt-main").value.trim() === previousDefaults.long) {
         $("#long-system-prompt-main").value = nextDefaults.long;
       }
-      setStatus("语言设置已保存。", "success");
+      setStatus(tr("languageSaved"), "success");
     } catch (error) {
       setStatus(error.message, "error");
     }
@@ -447,7 +447,15 @@ function createAppSettings({ PlannerBridge }) {
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !modal.hidden) close();
   });
+  /** Shows the texts set by this file in the current language. */
+  function refreshLanguage() {
+    if (dailyConfig) renderSummary(dailyConfig);
+    $("#planner-settings-title").textContent = sectionTitle($(".settings-nav-item.active")?.dataset.settingsSection);
+    renderUpdateResult(latestUpdate);
+  }
   populateApiPresets();
+  $("#planner-config").textContent = tr("chatConfigLoading");
+  renderUpdateResult(null);
   window.electronAPI?.onOpenAppSettings((section) => open(section));
   window.electronAPI?.onAppPreferencesChanged((next) => {
     preferences = next || preferences;
@@ -459,5 +467,5 @@ function createAppSettings({ PlannerBridge }) {
     $("#planner-send").disabled = true;
     $("#planner-settings-save").disabled = true;
   });
-  return { open, close, refreshSummary };
+  return { open, close, refreshSummary, refreshLanguage };
 }

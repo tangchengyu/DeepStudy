@@ -37,6 +37,9 @@ function refreshLocaleSensitiveViews() {
   FocusMode.refreshView();
   RestMode.render();
   FocusBall.refreshView();
+  AppSettings.refreshLanguage();
+  SoulQuotes.refreshLanguage();
+  Reflections.render();
 }
 
 window.addEventListener("deepstudy:sync-data-changed", () => {

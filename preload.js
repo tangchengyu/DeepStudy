@@ -51,7 +51,6 @@ const electronAPI = {
   reorderLongTasks: (updates) => ipcRenderer.invoke("long-tasks:reorder", updates),
   moveLongTaskToDailyPlan: (payload) => ipcRenderer.invoke("long-tasks:move-to-daily-plan", payload),
   addTaskToDailyPlan: (payload) => ipcRenderer.invoke("daily-plan:add-task", payload),
-  syncDailyPlan: (snapshot) => ipcRenderer.invoke("daily-plan:sync", snapshot),
   acknowledgeReminders: () => ipcRenderer.invoke("reminders:acknowledge"),
   openTimerWindow: (mode) => ipcRenderer.invoke("window:open-timer", mode),
   saveFile: (payload) => ipcRenderer.invoke("dialog:save-file", payload),
@@ -119,11 +118,6 @@ const electronAPI = {
     const listener = (_event, tasks) => callback(tasks);
     ipcRenderer.on("long-tasks:changed", listener);
     return () => ipcRenderer.removeListener("long-tasks:changed", listener);
-  },
-  onDailyPlanReplace: (callback) => {
-    const listener = (_event, snapshot) => callback(snapshot);
-    ipcRenderer.on("daily-plan:replace", listener);
-    return () => ipcRenderer.removeListener("daily-plan:replace", listener);
   },
   onDailyPlanAdd: (callback) => {
     const listener = (_event, payload) => callback(payload);

@@ -167,7 +167,7 @@ function createBreathing() {
       })
       .catch(() => {
         brainwave.stop();
-        $("#breathing-label").textContent = "音频播放失败，请重试";
+        $("#breathing-label").textContent = tr("breathingFailed");
       });
   }
   $$(".breathing-btn").forEach((button) =>

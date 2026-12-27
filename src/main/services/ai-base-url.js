@@ -8,6 +8,7 @@ const { cleanString } = require("../clean-string");
  */
 function normalizeBaseUrl(value, fallback) {
   const raw = cleanString(value, fallback).replace(/\/+$/, "");
+  if (!URL.canParse(raw)) throw new Error("服务地址格式不正确，请填写以 http:// 或 https:// 开头的完整地址。");
   const url = new URL(raw);
   if (!["http:", "https:"].includes(url.protocol)) {
     throw new Error("服务地址必须以 http:// 或 https:// 开头。");

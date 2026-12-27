@@ -35,9 +35,9 @@ test("desktop account panel includes enrollment, recovery, preview, conflicts, a
   assert.match(html, /id="sync-new-password"[^>]*autocomplete="new-password"/);
   assert.doesNotMatch(html, /sync-turnstile-token/);
   assert.doesNotMatch(html, /人机验证令牌/);
-  assert.ok(html.indexOf('src="legacy-sync.js"') < html.indexOf('src="sync-enrollment.js"'));
-  assert.ok(html.indexOf('src="desktop-turnstile.js"') < html.indexOf('src="sync-enrollment-ui.js"'));
-  assert.ok(html.indexOf('src="sync-enrollment.js"') < html.indexOf('src="sync-enrollment-ui.js"'));
+  const positions = ["legacy-sync.js", "sync-enrollment.js", "sync-enrollment-ui.js"].map((file) => html.indexOf(`src="${file}"`));
+  assert.ok(positions.every((position) => position >= 0));
+  assert.deepEqual(positions, [...positions].sort((a, b) => a - b));
 });
 
 test("sync UI renders server text safely and never clears all legacy LocalStorage", () => {
@@ -148,7 +148,7 @@ test("focus and rest timers publish claim, throttled updates, and release withou
     assert.match(mode, /await claimActiveTimer/);
     assert.match(mode, /publishTimer\("release"\)/);
     assert.match(mode, /createSingleFlightGate/);
-    assert.match(mode, /正在启动/);
+    assert.match(mode, /startPending[\s\S]*tr\("starting"\)/);
     assert.match(mode, /refreshFromClock/);
   }
   assert.match(script, /createTimerLeaseManager/);
@@ -156,7 +156,7 @@ test("focus and rest timers publish claim, throttled updates, and release withou
   assert.match(timerScript, /syncReleaseTimer/);
   assert.match(timerScript, /action === "heartbeat"/);
   assert.match(html, /id="timer-sync-status"/);
-  assert.match(timerLeaseScript, /正在启动/);
+  assert.match(timerLeaseScript, /tr\("timerStarting"/);
   assert.match(timerLeaseScript, /deepstudy:timer-offline/);
   assert.match(timerRecoveryScript, /visibilitychange/);
   assert.match(timerRecoveryScript, /refreshFromClock/);

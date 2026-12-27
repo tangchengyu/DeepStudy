@@ -127,6 +127,6 @@ function showTimerFromUrl() {
     $("#timer-only").hidden = false;
     $("#stopwatch-panel").hidden = timerMode !== "stopwatch";
     $("#countdown-panel").hidden = timerMode !== "countdown";
-    document.title = timerMode === "stopwatch" ? "秒表" : "倒计时";
+    document.title = tr(timerMode);
   }
 }

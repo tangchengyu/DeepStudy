@@ -78,8 +78,8 @@ function createAudioControls() {
   }
   function playbackErrorMessage(track, player, error) {
     const mediaCode = player?.error?.code;
-    const detail = mediaCode ? `（媒体错误 ${mediaCode}）` : "";
-    return `${trackName(track)} ${currentLocale() === "en-US" ? "failed to play" : "播放失败"}${detail}。${error?.message ? ` ${error.message}` : ""}`;
+    const detail = mediaCode ? tr("noiseErrorCode", { code: mediaCode }) : "";
+    return `${tr("noiseFailed", { name: trackName(track), detail })}${error?.message ? ` ${error.message}` : ""}`;
   }
   function stopOtherTracks(trackId) {
     allTracks().forEach((track) => {
@@ -95,7 +95,7 @@ function createAudioControls() {
   async function loadCustomPlayer(track) {
     if (customPlayers.has(track.id)) return customPlayers.get(track.id);
     const item = await window.electronAPI?.readCustomNoise(track.id);
-    if (!item?.buffer) throw new Error("未读取到音频文件。");
+    if (!item?.buffer) throw new Error(tr("audioNotRead"));
     const blob = new Blob([item.buffer], { type: item.type || "audio/mpeg" });
     const player = new Audio(URL.createObjectURL(blob));
     player.loop = true;
@@ -134,7 +134,7 @@ function createAudioControls() {
         remove.type = "button";
         remove.className = "noise-remove";
         remove.textContent = "×";
-        remove.title = currentLocale() === "en-US" ? "Delete" : "删除";
+        remove.title = tr("delete");
         remove.addEventListener("click", async () => {
           if (activeTrackId === track.id) {
             const player = customPlayers.get(track.id);

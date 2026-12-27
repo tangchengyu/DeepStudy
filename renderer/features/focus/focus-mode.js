@@ -26,6 +26,8 @@ function createFocusMode({ TimeAudit, FocusTracker, TimerFeedback, switchMode, F
     sessionTypes = new Set(),
     pausedByModal = false,
     startPending = false,
+    // True from the end of a countdown, which saves the session, until rest opens.
+    finishing = false,
     // "stopwatch" counts up; "countdown" and "" both count down from selectedMs.
     // The choice belongs to the card view, see syncKindButtons().
     timerKind = "";
@@ -48,7 +50,7 @@ function createFocusMode({ TimeAudit, FocusTracker, TimerFeedback, switchMode, F
     display.title = editable ? tr("editFocusDuration") : "";
     syncKindButtons();
     $("#focus-start").textContent = startPending
-      ? "正在启动…"
+      ? tr("starting")
       : running
       ? tr("focusRunning")
       : sessionStart || remaining < selectedMs
@@ -175,7 +177,7 @@ function createFocusMode({ TimeAudit, FocusTracker, TimerFeedback, switchMode, F
   function reset() {
     if (running) pause("reset");
     // A stopwatch has no target to miss: stopping it is how the session ends.
-    saveSession(isStopwatch());
+    if (!finishing) saveSession(isStopwatch());
     remaining = selectedMs;
     sessionStart = 0;
     sessionFocusedMs = 0;
@@ -190,12 +192,14 @@ function createFocusMode({ TimeAudit, FocusTracker, TimerFeedback, switchMode, F
     recordSegment();
     remaining = 0;
     saveSession(true);
+    finishing = true;
     FocusTracker.log("focus-completed", { type: type() });
     publishTimer("release");
     alarm();
     FocusBall.alert(type());
     render();
     setTimeout(() => {
+      finishing = false;
       remaining = selectedMs;
       sessionStart = 0;
       sessionFocusedMs = 0;

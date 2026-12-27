@@ -21,6 +21,7 @@ async function claimActiveTimer(timer) {
 function createTimerFeedback() {
   const status = $("#timer-sync-status");
   let offlineStart = false;
+  const modeName = (mode) => tr(mode === "rest" ? "timerModeRest" : "timerModeFocus");
   function show(message, tone = "") {
     status.textContent = message;
     status.className = `timer-sync-status ${tone}`.trim();
@@ -28,21 +29,21 @@ function createTimerFeedback() {
   }
   function starting(mode) {
     offlineStart = false;
-    show(`正在启动${mode === "rest" ? "休息" : "专注"}计时…`);
+    show(tr("timerStarting", { mode: modeName(mode) }));
   }
   function started(mode) {
     if (offlineStart) {
-      show(`${mode === "rest" ? "休息" : "专注"}计时已在本机开始；联网后会自动恢复同步。`, "warning");
+      show(tr("timerStartedOffline", { mode: modeName(mode) }), "warning");
     } else {
-      show(`${mode === "rest" ? "休息" : "专注"}计时已开始。`);
+      show(tr("timerStarted", { mode: modeName(mode) }));
     }
   }
   function blocked() {
-    show("另一台设备正在计时，本机没有启动。请在账号同步中选择“接管并继续”。", "error");
+    show(tr("timerBlocked"), "error");
   }
   window.addEventListener("deepstudy:timer-offline", () => {
     offlineStart = true;
-    show("同步服务暂时不可用，将在本机继续计时；联网后自动重试。", "warning");
+    show(tr("timerOffline"), "warning");
   });
   window.addEventListener("deepstudy:timer-blocked", blocked);
   return { starting, started, blocked };

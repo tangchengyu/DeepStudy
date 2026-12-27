@@ -25,10 +25,7 @@ function createDailyPlan({ Reflections }) {
   let saveTimer = null;
   const save = () => {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      writeJSON(KEYS.dailyPlan, state);
-      window.electronAPI?.syncDailyPlan({ date: state.date, tasks: state.tasks }).catch(() => {});
-    }, 0);
+    saveTimer = setTimeout(() => writeJSON(KEYS.dailyPlan, state), 0);
   };
   save();
   /** Starts an empty plan when the date has changed since the last look, as a restart does. */
@@ -382,12 +379,6 @@ function createDailyPlan({ Reflections }) {
       render();
     }
   });
-  window.electronAPI?.onDailyPlanReplace((snapshot) => {
-    if (!snapshot || snapshot.date !== todayKey() || !Array.isArray(snapshot.tasks)) return;
-    state = { date: snapshot.date, tasks: snapshot.tasks };
-    save();
-    render();
-  });
   window.electronAPI?.onDailyPlanAdd((payload) => {
     const added = addTasks(
       { text: payload?.text || payload?.title, priority: Boolean(payload?.priority) },
@@ -395,7 +386,6 @@ function createDailyPlan({ Reflections }) {
     );
     if (added.length) Reflections.syncCompletedTasks(state.tasks);
   });
-  window.electronAPI?.syncDailyPlan({ date: state.date, tasks: state.tasks }).catch(() => {});
   render();
   // A timer set for midnight would be late after sleep, so the date is compared regularly.
   setInterval(startNewDay, 30 * 1000);

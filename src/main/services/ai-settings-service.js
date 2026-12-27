@@ -253,7 +253,7 @@ function createAiSettingsService({ repository, prompts, safeStorage }) {
       })),
     };
     repository.write(scope, stored);
-    deleteApiProfileFromOtherScope(profileId, scope);
+    deleteApiProfileFromOtherScope(targetId, scope);
     return withoutKeys(settings);
   }
 
@@ -263,7 +263,7 @@ function createAiSettingsService({ repository, prompts, safeStorage }) {
     const otherProfiles = (Array.isArray(otherStored.apiProfiles) ? otherStored.apiProfiles : [])
       .map((profile) => ({ ...profile }))
       .filter((profile) => profile.id && profile.baseUrl && profile.model);
-    const nextOtherProfiles = otherProfiles.filter((profile) => profile.id !== deletedProfileId);
+    const nextOtherProfiles = otherProfiles.filter((profile) => cleanString(profile.id) !== deletedProfileId);
     if (nextOtherProfiles.length === otherProfiles.length) return;
     const otherActiveId = cleanString(otherStored.activeApiProfileId);
     const otherActive = nextOtherProfiles.find((profile) => profile.id === otherActiveId) || nextOtherProfiles[0];

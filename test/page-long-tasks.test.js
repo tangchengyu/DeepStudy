@@ -109,6 +109,15 @@ test("completing from the details returns to the list", async () => {
   assert.equal(page.text(".long-undo-button"), "撤回完成：任务a");
 });
 
+test("a failed completion from the details can be tried again", async () => {
+  const page = await openLongTasksPage({ tasks: BOARD, replies: { completeLongTask: () => { throw new Error("写入失败"); } } });
+  await openDetail(page, "a");
+  await page.click("#task-detail-check");
+  assert.deepEqual(page.callsTo("alert"), [["写入失败"]]);
+  assert.deepEqual([page.$("#task-detail-check").checked, page.$("#task-detail-check").disabled], [false, false]);
+  assert.equal(visibleView(page), "#task-detail-view");
+});
+
 test("the task menu copies to today and deletes after a confirmation", async () => {
   let answer = false;
   const page = await openLongTasksPage({ tasks: BOARD, replies: { confirm: () => answer } });
@@ -359,4 +368,13 @@ test("the page is translated, including reminders and created dates", async () =
   assert.deepEqual([page.text("#task-detail-quadrant"), page.text("#task-detail-meta")], ["Important & Urgent", "Created September 1, 2026"]);
   await page.click("#task-detail-check");
   assert.equal(page.text(".long-undo-button"), "Undo completion：任务a");
+  await page.click("#long-add");
+  assert.deepEqual(page.$$("#long-reminder-weekdays label").map((label) => label.textContent), ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
+  assert.equal(page.text("#long-task-cancel"), "Cancel");
+  await page.type("#long-task-title", "x");
+  for (const kind of ["once", "weekly"]) { await page.choose("#long-reminder-kind", kind); await page.submit("#long-task-form"); }
+  await page.choose("#long-reminder-kind", "once");
+  await page.type("#long-reminder-at", "2026-09-20T09:00");
+  await page.submit("#long-task-form");
+  assert.deepEqual(page.callsTo("alert").flat(), ["Choose a time for the reminder.", "Choose at least one day.", "The reminder must be later than now."]);
 });

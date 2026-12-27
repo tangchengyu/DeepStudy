@@ -257,13 +257,15 @@ $("#task-detail-menu").addEventListener("click", (event) => {
   showTaskMenu(task, rect.right - 160, rect.bottom + 6);
 });
 $("#task-detail-check").addEventListener("change", async (event) => {
-  event.currentTarget.disabled = true;
+  // The event forgets its element while the completion is being saved.
+  const check = event.currentTarget;
+  check.disabled = true;
   const task = currentDetailTask();
   try {
     await api.completeLongTask(viewState.taskId);
     if (task) showLongUndo(task);
   }
-  catch (error) { event.currentTarget.checked = false; event.currentTarget.disabled = false; alert(error.message); }
+  catch (error) { check.checked = false; check.disabled = false; alert(error.message); }
 });
 
 window.addEventListener("beforeunload", sendDraftsBeforeClose);

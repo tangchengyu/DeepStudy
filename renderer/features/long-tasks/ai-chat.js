@@ -33,18 +33,18 @@ function setupAiChat({ api, getTasks }) {
       chatHistory.push({
         role: "assistant",
         content: result.fallback
-          ? `${result.warning}\n已生成 ${pendingOperations.length} 项待确认变更。请检查提醒时间和象限后再确认。`
-          : `已生成 ${pendingOperations.length} 项待确认变更。`,
+          ? `${result.warning}\n${tr("changesReady", { count: pendingOperations.length })}${tr("changesCheck")}`
+          : tr("changesReady", { count: pendingOperations.length }),
       });
       renderMessages();
       $("#long-ai-preview").hidden = false;
-      $("#long-ai-preview").innerHTML = `${pendingOperations.map((operation) => `<div class="operation-item"><strong>${{ create: "新增", update: "修改", delete: "删除", restore: "恢复" }[operation.action]}</strong> · ${escapeHTML(operation.task?.title || getTasks().find((task) => task.id === operation.id)?.title || operation.id)}</div>`).join("")}<div class="operation-actions"><button id="discard-ops" class="secondary-btn" type="button">放弃</button><button id="apply-ops" class="primary-btn" type="button">确认应用</button></div>`;
+      $("#long-ai-preview").innerHTML = `${pendingOperations.map((operation) => `<div class="operation-item"><strong>${{ create: tr("changeCreate"), update: tr("changeUpdate"), delete: tr("delete"), restore: tr("changeRestore") }[operation.action]}</strong> · ${escapeHTML(operation.task?.title || getTasks().find((task) => task.id === operation.id)?.title || operation.id)}</div>`).join("")}<div class="operation-actions"><button id="discard-ops" class="secondary-btn" type="button">${tr("discardChanges")}</button><button id="apply-ops" class="primary-btn" type="button">${tr("applyChanges")}</button></div>`;
     } catch (error) {
-      chatHistory.push({ role: "assistant", content: `无法生成变更：${error.message}` });
+      chatHistory.push({ role: "assistant", content: tr("changesFailed", { message: error.message }) });
       renderMessages();
     } finally {
       $("#long-ai-send").disabled = false;
     }
   });
-  $("#long-ai-preview").addEventListener("click", async (event) => { if (event.target.id === "discard-ops") { pendingOperations = []; $("#long-ai-preview").hidden = true; } if (event.target.id === "apply-ops") { if (pendingOperations.some((operation) => operation.action === "delete") && !confirm("变更中包含删除操作，确认继续？")) return; await api.applyLongTaskOperations(pendingOperations); pendingOperations = []; $("#long-ai-preview").hidden = true; } });
+  $("#long-ai-preview").addEventListener("click", async (event) => { if (event.target.id === "discard-ops") { pendingOperations = []; $("#long-ai-preview").hidden = true; } if (event.target.id === "apply-ops") { if (pendingOperations.some((operation) => operation.action === "delete") && !confirm(tr("confirmDeletions"))) return; await api.applyLongTaskOperations(pendingOperations); pendingOperations = []; $("#long-ai-preview").hidden = true; } });
 }

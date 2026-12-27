@@ -89,12 +89,12 @@ function createPlannerChat({ PlannerBridge, DailyPlan }) {
       if (added.length)
         state.messages.push({
           role: "system",
-          content: `已添加 ${added.length} 项到今日计划。`,
+          content: tr("addPlanResult", { count: added.length }),
         });
     } catch (error) {
       state.messages.push({
         role: "system",
-        content: `AI 模型暂不可用：${error.message}`,
+        content: tr("aiUnavailable", { message: error.message }),
       });
     } finally {
       busy = false;

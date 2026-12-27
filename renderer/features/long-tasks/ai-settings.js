@@ -57,7 +57,7 @@ function createAiSettings({ api }) {
     }
   }
   function renderSummary(config) {
-    $("#long-ai-config-summary").textContent = `${config.api.model || "未配置"} · API`;
+    $("#long-ai-config-summary").textContent = `${config.api.model || tr("notConfigured")} · API`;
   }
   function populateProfiles(config) {
     profiles = config.apiProfiles || [];

@@ -8,6 +8,7 @@
  *   syncCompletedTasks(tasks: object[]): void,
  *   syncCompletedLongTask(task: object): void,
  *   removeCompletedLongTask(task: object): void,
+ *   render(): void,
  *   reloadFromStorage(): void,
  * }} reloadFromStorage() keeps text the user has not saved yet.
  */
@@ -195,7 +196,7 @@ function createReflections({ DailyPlan }) {
     const root = $("#reflection-list");
     root.replaceChildren();
     if (!items.length) {
-      root.innerHTML = '<p class="subtle">暂无记录</p>';
+      root.innerHTML = `<p class="subtle">${tr("noRecords")}</p>`;
     } else {
       groupItemsByDate().forEach((dayItems, date) => {
         const day = document.createElement("div");
@@ -203,18 +204,18 @@ function createReflections({ DailyPlan }) {
         const allDaySelected = dayItems.length > 0 && dayItems.every((item) => selectedIds.has(item.id));
         const dayHeader = document.createElement("div");
         dayHeader.className = "reflection-day-header";
-        dayHeader.innerHTML = `<label><input type="checkbox" data-date="${escapeHTML(date)}" ${allDaySelected ? "checked" : ""}> ${escapeHTML(date)} · ${dayItems.length} 条</label>`;
+        dayHeader.innerHTML = `<label><input type="checkbox" data-date="${escapeHTML(date)}" ${allDaySelected ? "checked" : ""}> ${escapeHTML(date)} · ${tr("recordCount", { count: dayItems.length })}</label>`;
         day.append(dayHeader);
         dayItems.forEach((item) => {
           const entry = document.createElement("div");
           entry.className = `reflection-entry ${item.kind?.startsWith("completed-task") ? "auto-task" : ""}`;
-          entry.innerHTML = `<input type="checkbox" data-select-id="${escapeHTML(item.id)}" ${selectedIds.has(item.id) ? "checked" : ""}><p>${escapeHTML(item.content)}</p><div class="reflection-entry-actions"><button class="reflection-action edit" type="button" data-action="edit" data-id="${escapeHTML(item.id)}">编辑</button><button class="reflection-action delete" type="button" data-action="delete" data-id="${escapeHTML(item.id)}">删除</button></div>`;
+          entry.innerHTML = `<input type="checkbox" data-select-id="${escapeHTML(item.id)}" ${selectedIds.has(item.id) ? "checked" : ""}><p>${escapeHTML(item.content)}</p><div class="reflection-entry-actions"><button class="reflection-action edit" type="button" data-action="edit" data-id="${escapeHTML(item.id)}">${tr("edit")}</button><button class="reflection-action delete" type="button" data-action="delete" data-id="${escapeHTML(item.id)}">${tr("delete")}</button></div>`;
           day.append(entry);
         });
         root.append(day);
       });
     }
-    $("#reflection-save").textContent = editingId ? "更新" : "保存";
+    $("#reflection-save").textContent = editingId ? tr("update") : tr("save");
     $("#reflection-cancel").hidden = !editingId;
     $(".reflection-card").classList.toggle("editing", Boolean(editingId));
   }
@@ -281,7 +282,7 @@ function createReflections({ DailyPlan }) {
       render();
       return;
     }
-    if (!confirm(`删除 ${item.date} 的这条记录？`)) return;
+    if (!confirm(tr("deleteRecordConfirm", { date: item.date }))) return;
     items = items.filter((entry) => entry.id !== item.id);
     selectedIds.delete(item.id);
     if (editingId === item.id) {
@@ -300,8 +301,8 @@ function createReflections({ DailyPlan }) {
     render();
   });
   $("#reflection-delete-selected").addEventListener("click", () => {
-    if (!selectedIds.size) return alert("请先选择要删除的记录。");
-    if (!confirm(`确定删除选中的 ${selectedIds.size} 条记录？`)) return;
+    if (!selectedIds.size) return alert(tr("selectToDelete"));
+    if (!confirm(tr("deleteRecordsConfirm", { count: selectedIds.size }))) return;
     items = items.filter((entry) => !selectedIds.has(entry.id));
     if (editingId && selectedIds.has(editingId)) {
       editingId = null;
@@ -312,7 +313,7 @@ function createReflections({ DailyPlan }) {
     render();
   });
   $("#reflection-export-selected").addEventListener("click", async () => {
-    if (!selectedIds.size) return alert("请先选择要导出的记录。");
+    if (!selectedIds.size) return alert(tr("selectToExport"));
     const selected = items.filter((item) => selectedIds.has(item.id)).sort((a, b) => a.date.localeCompare(b.date));
     const content = [
       "专注力历史记录（已选）",
@@ -346,5 +347,5 @@ function createReflections({ DailyPlan }) {
   );
   if (today) input.value = today.content;
   render();
-  return { syncCompletedTasks, syncCompletedLongTask, removeCompletedLongTask, reloadFromStorage };
+  return { syncCompletedTasks, syncCompletedLongTask, removeCompletedLongTask, reloadFromStorage, render };
 }

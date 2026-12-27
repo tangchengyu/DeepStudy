@@ -42,6 +42,12 @@ async function waitFor(predicate, timeout = 15000) {
 (async () => {
   const main = await waitFor(async () => (await targets()).find((target) => target.url.endsWith("renderer/index.html")));
   await waitFor(async () => evaluate(main, `document.readyState !== 'loading' && Boolean(document.querySelector('#long-tasks-open')) && Boolean(document.querySelector('#app-settings-open'))`));
+  // A new profile asks for the language first; the layer covers the page until it is answered.
+  await waitFor(async () => evaluate(main, `(() => {
+    const layer = document.querySelector('.language-choice-layer');
+    layer?.querySelector('[data-language="zh-CN"]')?.click();
+    return !layer && Boolean(localStorage.getItem('deepstudy.language.v1'));
+  })()`));
   const tutorialFlow = await evaluate(main, `(async () => {
     const key = 'deepstudy.tutorial.seen.v1';
     const originalSeen = localStorage.getItem(key);
@@ -212,25 +218,21 @@ async function waitFor(predicate, timeout = 15000) {
   const focusDurationFlow = await evaluate(main, `(async () => {
     if (!document.querySelector('#gate-view').hidden) document.querySelector('#enter-gate').click();
     document.querySelector('[data-mode="focus"]').click();
+    const timer = document.querySelector('#focus-timer');
+    timer.click();
+    const inputs = [...timer.querySelectorAll('.rest-edit-inline input')];
+    const initial = inputs.map(input => input.value).join(':');
+    ['0', '1', '0'].forEach((value, index) => { inputs[index].value = value; });
+    inputs[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    const edited = timer.textContent.trim();
     document.querySelector('#focus-start').click();
-    await new Promise(resolve => requestAnimationFrame(resolve));
-    const modal = document.querySelector('#focus-duration-modal');
-    const opened = !modal.hidden;
-    const oldDurationButtons = document.querySelectorAll('.duration-btn').length;
-    const presetButtons = [...document.querySelectorAll('.focus-duration-preset')].map(button => button.textContent.trim());
-    document.querySelector('.focus-duration-preset[data-minutes="45"]').click();
-    const input = document.querySelector('#focus-duration-input');
-    const presetUpdatedInput = input.value;
-    input.value = '1';
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    document.querySelector('#focus-duration-form').requestSubmit();
-    await new Promise(resolve => setTimeout(resolve, 80));
+    await new Promise(resolve => setTimeout(resolve, 300));
     const started = document.querySelector('#focus-start').textContent.trim();
-    const timerText = document.querySelector('#focus-timer').textContent.trim();
+    const running = timer.textContent.trim();
     document.querySelector('#focus-reset').click();
-    return { opened, oldDurationButtons, presetButtons, presetUpdatedInput, modalClosed: modal.hidden, started, timerText };
+    return { initial, edited, started, running, restored: timer.textContent.trim(), editorClosed: !timer.querySelector('.rest-edit-inline') };
   })()`);
-  if (!focusDurationFlow.opened || focusDurationFlow.oldDurationButtons !== 0 || !["25 分钟", "45 分钟"].every(label => focusDurationFlow.presetButtons.includes(label)) || focusDurationFlow.presetUpdatedInput !== "45" || !focusDurationFlow.modalClosed || focusDurationFlow.started !== "专注中" || !/^(?:01:00|00:5\\d)$/.test(focusDurationFlow.timerText)) throw new Error("Focus duration modal flow is incorrect");
+  if (focusDurationFlow.initial !== "0:25:0" || focusDurationFlow.edited !== "01:00" || focusDurationFlow.started !== "专注中" || !/^(?:01:00|00:5\d)$/.test(focusDurationFlow.running) || focusDurationFlow.restored !== "01:00" || !focusDurationFlow.editorClosed) throw new Error(`Focus duration editing is incorrect: ${JSON.stringify(focusDurationFlow)}`);
   const noiseStorage = await evaluate(main, `(async () => {
     const bytes = new Uint8Array([82, 73, 70, 70, 36, 0, 0, 0, 87, 65, 86, 69]);
     const created = await window.electronAPI.addCustomNoise({ name: 'smoke-noise.wav', type: 'audio/wav', buffer: bytes.buffer });
@@ -480,9 +482,9 @@ async function waitFor(predicate, timeout = 15000) {
     const restTimerBeforeEdit = restTimer.textContent.trim();
     restTimer.click();
     const restEditor = restTimer.querySelector('.rest-edit-inline');
-    const restInputs = [...restEditor.querySelectorAll('label input')].map(input => input.id);
+    const restInputs = [...restEditor.querySelectorAll('label input')].map(input => input.type);
     const restEditorDisplay = getComputedStyle(restEditor).display;
-    restEditor.querySelector('input').dispatchEvent(new Event('change', { bubbles: true }));
+    restEditor.querySelector('input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     const distractionColor = getComputedStyle(document.querySelector('.legend-dot.audit-segment.distraction')).backgroundColor;
     return {
       spanCount: spans.length,
@@ -494,14 +496,14 @@ async function waitFor(predicate, timeout = 15000) {
       termTips,
       breathingTips,
       restEditorDisplay,
-      restInputIds: restInputs,
+      restInputTypes: restInputs,
       restTimerRestored: !restTimer.querySelector('.rest-edit-inline') && restTimer.textContent.trim() === restTimerBeforeEdit,
       distractionColor
     };
   })()`);
   if (restMessageLayout.spanCount !== 2 || restMessageLayout.textAlign !== "center" || restMessageLayout.display !== "grid" || !restMessageLayout.stacked) throw new Error("Rest message is not rendered as two centered lines");
   if (!["专注模式", "分散模式"].every(keyword => restMessageLayout.termTips.some(title => title?.includes(keyword))) || !["4-4-4-4 腹式呼吸", "冰人呼吸法"].every(label => restMessageLayout.breathingTips.some(item => item.label.includes(label) && item.title?.trim()))) throw new Error("Mode and breathing glossary tooltips are missing");
-  if (restMessageLayout.restEditorDisplay !== "inline-flex" || !["rest-edit-h", "rest-edit-m", "rest-edit-s"].every(id => restMessageLayout.restInputIds.includes(id)) || !restMessageLayout.restTimerRestored) throw new Error("Click-to-edit rest duration control is not grouped or restored correctly");
+  if (restMessageLayout.restEditorDisplay !== "inline-flex" || restMessageLayout.restInputTypes.join() !== "number,number,number" || !restMessageLayout.restTimerRestored) throw new Error("Click-to-edit rest duration control is not grouped or restored correctly");
   if (!/217,\s*143,\s*145/.test(restMessageLayout.distractionColor)) throw new Error("Time audit distraction color does not match the current red token");
   const gateChrome = await evaluate(main, `(() => {
     document.querySelector('#back-to-gate').click();

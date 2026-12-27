@@ -13,12 +13,12 @@ function createCompletionUndo({ api }) {
   undoButton.type = "button";
   undoButton.className = "long-undo-button";
   undoButton.hidden = true;
-  undoButton.textContent = "撤回完成";
+  undoButton.textContent = tr("undoCompletion");
   document.body.append(undoButton);
   function showLongUndo(task) {
     pendingUndoTask = { ...task, status: "active", completedAt: null };
     undoButton.hidden = false;
-    undoButton.textContent = `${currentLocale() === "en-US" ? "Undo completion" : "撤回完成"}：${task.title}`;
+    undoButton.textContent = `${tr("undoCompletion")}：${task.title}`;
     clearTimeout(undoTimer);
     undoTimer = setTimeout(() => {
       undoButton.hidden = true;

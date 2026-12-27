@@ -179,7 +179,7 @@ test("moves markdown note editing between lines with keyboard arrows", () => {
   assert.match(notesEditorJs, /function moveMarkdownLineByKeyboard\(line, direction\)/);
   assert.match(notesEditorJs, /event\.key === "ArrowUp" \|\| event\.key === "ArrowDown"/);
   assert.match(notesEditorJs, /event\.key === "ArrowDown" \? 1 : -1/);
-  assert.match(notesEditorJs, /startMarkdownLineEdit\(target, caretOffset\(line\)\)/);
+  assert.match(notesEditorJs, /const column = caretOffset\(line\);\s*target\.focus\(\);\s*startMarkdownLineEdit\(target, column\)/);
 });
 
 test("supports single-click positioning, drag selection, and Tab indentation for note lines", () => {
@@ -188,7 +188,6 @@ test("supports single-click positioning, drag selection, and Tab indentation for
   assert.match(notesEditorJs, /function updateMarkdownLineSelection\(x, y\)/);
   assert.match(notesEditorJs, /function endMarkdownLineSelection\(event\)/);
   assert.match(notesEditorJs, /function indentSelectedMarkdownLines\(direction\)/);
-  assert.match(notesEditorJs, /function indentMarkdownLine\(line, direction\)/);
   assert.match(notesEditorJs, /line\.addEventListener\("mousedown"/);
   assert.match(notesEditorJs, /line\.addEventListener\("click"/);
   assert.match(notesEditorJs, /line\.addEventListener\("dblclick"/);

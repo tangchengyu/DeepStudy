@@ -132,6 +132,91 @@ test("changing the language redraws the page and swaps untouched default prompts
   assert.equal(page.text("#focus-start"), "开始专注");
 });
 
+test("the volume label keeps following the slider after a language change", async () => {
+  const page = await openSettings({ replies: { saveAppPreferences: (next) => next } });
+  await page.choose("#app-language-select", "en-US");
+  assert.match(page.text(".noise-volume-row label"), /^[A-Za-z ]+ 70%$/);
+  await page.type("#noise-volume", "30");
+  assert.equal(page.text("#volume-value"), "30%");
+});
+
+const CHINESE = /[\u4e00-\u9fff]/;
+const ENGLISH = { storage: { "deepstudy.language.v1": "en-US" }, replies: { getAppPreferences: () => ({ language: "en-US" }), saveAppPreferences: (next) => next } };
+const inEnglish = (options = {}) => ({ storage: { ...ENGLISH.storage, ...options.storage }, replies: { ...ENGLISH.replies, ...options.replies } });
+
+test("the settings window is English in English, also after switching the language", async () => {
+  const profile = { id: "p", label: "Work", baseUrl: "https://a.test/v1", model: "m" };
+  const settings = () => ({ mode: "api", api: { baseUrl: "https://a.test/v1", model: "" }, apiProfiles: [profile], activeApiProfileId: "p", systemPrompt: "x" });
+  let update = { available: true, latestVersion: "9.9.9", assetName: "" };
+  const page = await openIndexPage(inEnglish({ replies: {
+    getPlannerConfig: settings, getLongTaskAiConfig: settings, savePlannerConfig: settings, saveLongTaskAiConfig: settings, deletePlannerApiProfile: settings,
+    testApiConfig: () => ({ ok: true, message: "OK" }), checkForUpdates: () => update, installUpdate: () => ({ ...update, opened: true }),
+  } }));
+  await page.advance(50);
+  const seen = [];
+  const look = () => {
+    for (const selector of ["#planner-config", "#planner-settings-title", "#planner-settings-status", "#app-update-result", "#app-alert-title", "#soul-list", "#soul-save", "#soul-default-library-toggle"]) seen.push(page.text(selector));
+    seen.push(page.$("#soul-default-library-toggle").title, ...page.$$("#planner-settings-modal .settings-nav-item, #planner-settings-modal h3, #app-update-check, #app-update-install").map((node) => node.textContent));
+    seen.push(...page.$$("#api-profile-select option, #daily-ai-profile-select option, #long-ai-profile-select-main option, #api-model-preset > option").map((node) => node.textContent));
+  };
+  await page.click("#app-settings-open");
+  look();
+  for (const section of ["api", "daily-ai", "long-ai", "soul", "updates", "help"]) { await page.click(`[data-settings-section="${section}"]`); look(); }
+  for (const button of ["#api-test", "#planner-settings-save", "#daily-ai-save", "#long-ai-save-main", "#app-update-check", "#app-update-install", "#api-profile-new", "#soul-default-library-toggle"]) { await page.click(button); look(); }
+  update = { available: false };
+  await page.click("#app-update-check"); look();
+  await page.choose("#api-profile-select", "p"); look();
+  await page.type("#api-model", "other"); look();
+  await page.choose("#api-profile-select", "p");
+  await page.click("#api-profile-delete"); look();
+  page.$$(".soul-item button")[0].click(); look();
+  assert.deepEqual([...new Set([...seen, ...page.callsTo("confirm").flat()].filter((text) => CHINESE.test(text)))].filter((text) => !text.includes(page.$("#soul-input").value)), []);
+
+  await page.choose("#app-language-select", "zh-CN");
+  assert.equal(page.text("#planner-config"), "未配置 · API 运行");
+  assert.equal(page.text("#soul-default-library-toggle"), "取消默认的“好句库”");
+  await page.choose("#app-language-select", "en-US");
+  assert.equal(page.text("#planner-config"), "Not configured · API Ready");
+  assert.doesNotMatch(page.text("#soul-default-library-toggle") + page.text("#soul-save"), CHINESE);
+});
+
+test("an enabled sentence library is still shown as enabled after a restart", async () => {
+  const page = await openIndexPage({ storage: { "deepstudy.defaultSoulQuotes.enabled.v1": true } });
+  await page.advance(50);
+  assert.equal(page.text("#soul-default-library-toggle"), "取消默认的“好句库”");
+});
+
+test("planner, reflection and timer messages follow the language", async () => {
+  let fail = false;
+  const page = await openIndexPage(inEnglish({
+    storage: { "mytimer.dailyReflection.v1": [{ id: "r", date: "2026-09-18", content: "good $& day", kind: "manual", updatedAt: 1 }] },
+    replies: { chatWithPlanner: () => { if (fail) throw new Error("offline"); return { content: "PLAN_ITEMS:\n- Read" }; } },
+  }));
+  await page.advance(50);
+  const ask = async (text) => { page.$("#planner-input").value = text; await page.submit("#planner-form"); await page.advance(0); return page.$$("#planner-messages .chat-message").at(-1).textContent; };
+  assert.equal(await ask("a"), "Added 1 item(s) to Daily Plan.");
+  fail = true;
+  assert.equal(await ask("b"), "The AI model is not available: offline");
+
+  const reflections = () => [page.text("#reflection-list"), page.text("#reflection-save"), page.text("#reflection-cancel")].join(" ");
+  assert.doesNotMatch(reflections(), CHINESE);
+  await page.click(".reflection-action.edit");
+  assert.equal(page.text("#reflection-save"), "Update");
+  await page.click("#reflection-cancel");
+  await page.click("#reflection-delete-selected");
+  await page.click("#reflection-export-selected");
+  await page.click("#reflection-select-all");
+  await page.click("#reflection-delete-selected");
+  assert.doesNotMatch(reflections(), CHINESE);
+  assert.doesNotMatch([...page.callsTo("alert"), ...page.callsTo("confirm")].flat().join(" "), CHINESE);
+  assert.equal(page.callsTo("alert").length, 2);
+
+  await page.click("#enter-gate");
+  await page.click("#focus-start");
+  assert.equal(page.text("#timer-sync-status"), "The focus timer has started.");
+  for (const event of ["deepstudy:timer-offline", "deepstudy:timer-blocked"]) { await page.send(event); assert.match(page.text("#timer-sync-status"), /^[A-Z]/); }
+});
+
 test("white noise plays one track at a time and remembers volume and mute", async () => {
   const page = await openIndexPage({ storage: { "deepstudy.noiseVolume.v1": 0.4, "deepstudy.lastNoiseVolume.v1": 0.4 } });
   const muyu = page.$("#audio-muyu");
@@ -251,7 +336,7 @@ test("starting the page asks the main process in a fixed order", async () => {
   await page.advance(50);
   assert.deepEqual(page.errors, []);
   assert.deepEqual(page.calls.map(([name]) => name), [
-    "getAppPreferences", "syncDailyPlan", "getAppPreferences", "listCustomNoise", "listLongTasks", "getAlwaysOnTop", "syncStatus",
-    "getPlannerConfig", "getLongTaskAiConfig", "getCurrentVersion", "syncDailyPlan",
+    "getAppPreferences", "getAppPreferences", "listCustomNoise", "listLongTasks", "getAlwaysOnTop", "syncStatus",
+    "getPlannerConfig", "getLongTaskAiConfig", "getCurrentVersion",
   ]);
 });

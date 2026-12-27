@@ -32,7 +32,7 @@ function createRestMode({ TimeAudit, FocusTracker, TimerFeedback, switchMode, Br
     display.tabIndex = editable ? 0 : -1;
     display.title = editable ? tr("editRestDuration") : "";
     $("#rest-start").disabled = running || startPending || remaining <= 0;
-    $("#rest-start").textContent = startPending ? "正在启动…" : remaining < total ? tr("continueRest") : tr("startRest");
+    $("#rest-start").textContent = startPending ? tr("starting") : remaining < total ? tr("continueRest") : tr("startRest");
     $("#rest-pause").disabled = !running;
   }
   function captureSegment() {

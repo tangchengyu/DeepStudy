@@ -160,7 +160,7 @@ function createTaskBoard({ api, getTasks, setTasks, getViewState, showView, rend
         alert(error.message);
       }
     }
-    if (button.dataset.action === "delete" && confirm(`删除"${task.title}"？`)) await api.deleteLongTask(task.id);
+    if (button.dataset.action === "delete" && confirm(tr("deleteTaskConfirm", { title: task.title }))) await api.deleteLongTask(task.id);
   });
   document.addEventListener("click", hideTaskMenu);
   $$(".quadrant-list").forEach((list) => {

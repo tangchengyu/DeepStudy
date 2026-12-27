@@ -191,12 +191,12 @@
       testingApi: "正在测试 API…",
       testSuccess: "验证成功",
       testFailed: "验证失败",
-      deleteApiConfirm: "删除已保存的 API 配置",
+      deleteApiConfirm: "删除已保存的 API 配置\"{name}\"？",
       deletingApi: "正在删除 API 配置…",
       deletedApi: "API 配置已删除。",
       languageSaved: "语言设置已保存。",
       newApiStatus: "正在新建 API 配置，请填写名称和 API Key。",
-      selectedProfile: "已选择此 API，可直接保存并使用。",
+      selectedProfile: "已选择\"{name}\"，可直接保存并使用。",
       modelChanged: "模型信息已修改，请输入 API Key 保存为新配置。",
       addPlanResult: "已添加 {count} 项到今日计划。",
       muteNoise: "静音白噪音",
@@ -265,6 +265,70 @@
       hourShort: "时",
       minuteShort: "分",
       secondShort: "秒",
+      longAiPlaceholder: "例如：下周三晚上提交论文初稿，提前一天提醒我",
+      profileNamePlaceholder: "例如：工作用 DeepSeek",
+      modelPlaceholder: "例如 gpt-4.1-mini",
+      apiKeyPlaceholder: "输入 API Key",
+      navUpdates: "检查更新",
+      installNow: "立即更新",
+      currentVersion: "当前版本",
+      versionUnreadable: "无法读取",
+      updatesHelp: "DeepStudy 会只检查 GitHub Release 中的 master 版本。当前已是最新版本时会直接提示；有新版本时可以下载安装包并启动安装。Windows 会打开新版安装程序，macOS 会打开新版 DMG。",
+      updateHint: "点击“检查更新”获取 GitHub Release 上的最新版本。",
+      checkUpdates: "检查更新",
+      updateFound: "发现新版本 {version}：{asset}。点击“立即更新”会下载安装包并打开安装程序。",
+      updateFoundStatus: "发现新版本 {version}。",
+      installerName: "安装包",
+      upToDate: "当前已是最新版本。",
+      checkingRelease: "正在检查 GitHub Release…",
+      checkingUpdates: "正在检查更新…",
+      downloadingUpdate: "正在下载更新安装包，请稍候…",
+      openingUpdate: "正在下载并打开更新安装包…",
+      installerOpened: "安装包已打开，请按系统提示完成更新。",
+      installerOpenedStatus: "安装包已打开。",
+      presetSelected: "已选择 {provider} · {label}",
+      presetUrlFilled: "已选择 {provider} · 已填入最新 API Base URL",
+      aiUnavailable: "AI 模型暂不可用：{message}",
+      changesReady: "已生成 {count} 项待确认变更。",
+      changesCheck: "请检查提醒时间和象限后再确认。",
+      changesFailed: "无法生成变更：{message}",
+      changeCreate: "新增",
+      changeUpdate: "修改",
+      changeRestore: "恢复",
+      discardChanges: "放弃",
+      applyChanges: "确认应用",
+      confirmDeletions: "变更中包含删除操作，确认继续？",
+      deleteTaskConfirm: "删除\"{title}\"？",
+      undoCompletion: "撤回完成",
+      onceTimeRequired: "请选择单次提醒时间。",
+      onceTimePast: "提醒时间必须晚于当前时间。",
+      weekdayRequired: "请至少选择一个星期。",
+      edit: "编辑",
+      update: "更新",
+      cancelEditing: "取消编辑",
+      recordCount: "{count} 条",
+      deleteRecordConfirm: "删除 {date} 的这条记录？",
+      selectToDelete: "请先选择要删除的记录。",
+      deleteRecordsConfirm: "确定删除选中的 {count} 条记录？",
+      selectToExport: "请先选择要导出的记录。",
+      disableQuoteLibrary: "取消默认的“好句库”",
+      quoteLibraryOnTip: "已启用默认好句库；再次点击后，欢迎界面只随机展示自定义好句子。",
+      quoteLibraryOffTip: "点击后，欢迎界面会从默认好句库和自定义好句子中随机展示；默认库句子不会出现在下方列表。",
+      noQuotes: "还没有好句子",
+      editQuote: "修改",
+      saveQuote: "保存修改",
+      starting: "正在启动…",
+      timerModeFocus: "专注",
+      timerModeRest: "休息",
+      timerStarting: "正在启动{mode}计时…",
+      timerStarted: "{mode}计时已开始。",
+      timerStartedOffline: "{mode}计时已在本机开始；联网后会自动恢复同步。",
+      timerBlocked: "另一台设备正在计时，本机没有启动。请在账号同步中选择“接管并继续”。",
+      timerOffline: "同步服务暂时不可用，将在本机继续计时；联网后自动重试。",
+      breathingFailed: "音频播放失败，请重试",
+      noiseFailed: "{name} 播放失败{detail}。",
+      noiseErrorCode: "（媒体错误 {code}）",
+      audioNotRead: "未读取到音频文件。",
     },
     "en-US": {
       settings: "Settings",
@@ -456,12 +520,12 @@
       testingApi: "Testing API...",
       testSuccess: "Test Passed",
       testFailed: "Test Failed",
-      deleteApiConfirm: "Delete saved API profile",
+      deleteApiConfirm: "Delete the saved API profile \"{name}\"?",
       deletingApi: "Deleting API profile...",
       deletedApi: "API profile deleted.",
       languageSaved: "Language setting saved.",
       newApiStatus: "Creating a new API profile. Fill in name and API Key.",
-      selectedProfile: "Selected this API. You can save and use it directly.",
+      selectedProfile: "Selected \"{name}\". You can save and use it directly.",
       modelChanged: "Model information changed. Enter an API Key to save a new profile.",
       addPlanResult: "Added {count} item(s) to Daily Plan.",
       muteNoise: "Mute white noise",
@@ -530,6 +594,70 @@
       hourShort: "hr",
       minuteShort: "min",
       secondShort: "sec",
+      longAiPlaceholder: "For example: hand in the first draft next Wednesday evening, remind me one day before",
+      profileNamePlaceholder: "For example: DeepSeek for work",
+      modelPlaceholder: "For example: gpt-4.1-mini",
+      apiKeyPlaceholder: "Enter the API Key",
+      navUpdates: "Updates",
+      installNow: "Update Now",
+      currentVersion: "Current version",
+      versionUnreadable: "Unknown",
+      updatesHelp: "DeepStudy only checks the master version on GitHub Releases. It tells you when you already have the latest version; when there is a new one, you can download the installer and start it. On Windows this opens the new installer; on macOS it opens the new DMG.",
+      updateHint: "Click “Check for Updates” to look for the latest version on GitHub Releases.",
+      checkUpdates: "Check for Updates",
+      updateFound: "Version {version} is available: {asset}. “Update Now” downloads the installer and opens it.",
+      updateFoundStatus: "Version {version} is available.",
+      installerName: "installer",
+      upToDate: "You have the latest version.",
+      checkingRelease: "Checking GitHub Releases...",
+      checkingUpdates: "Checking for updates...",
+      downloadingUpdate: "Downloading the installer, please wait...",
+      openingUpdate: "Downloading and opening the installer...",
+      installerOpened: "The installer is open. Follow its steps to finish the update.",
+      installerOpenedStatus: "The installer is open.",
+      presetSelected: "Selected {provider} · {label}",
+      presetUrlFilled: "Selected {provider} · filled in its latest API Base URL",
+      aiUnavailable: "The AI model is not available: {message}",
+      changesReady: "{count} change(s) are waiting for your confirmation.",
+      changesCheck: " Check the reminder times and quadrants before you confirm.",
+      changesFailed: "Could not generate changes: {message}",
+      changeCreate: "Add",
+      changeUpdate: "Change",
+      changeRestore: "Restore",
+      discardChanges: "Discard",
+      applyChanges: "Apply",
+      confirmDeletions: "The changes include deletions. Continue?",
+      deleteTaskConfirm: "Delete \"{title}\"?",
+      undoCompletion: "Undo completion",
+      onceTimeRequired: "Choose a time for the reminder.",
+      onceTimePast: "The reminder must be later than now.",
+      weekdayRequired: "Choose at least one day.",
+      edit: "Edit",
+      update: "Update",
+      cancelEditing: "Cancel",
+      recordCount: "{count} record(s)",
+      deleteRecordConfirm: "Delete this record of {date}?",
+      selectToDelete: "Select the records to delete first.",
+      deleteRecordsConfirm: "Delete the {count} selected record(s)?",
+      selectToExport: "Select the records to export first.",
+      disableQuoteLibrary: "Stop Using Default Quote Library",
+      quoteLibraryOnTip: "The default library is on. Click again to show only your own sentences on the welcome page.",
+      quoteLibraryOffTip: "Click to show sentences from the default library as well as your own on the welcome page. The list below only contains your own.",
+      noQuotes: "No sentences yet",
+      editQuote: "Edit",
+      saveQuote: "Save Changes",
+      starting: "Starting...",
+      timerModeFocus: "focus",
+      timerModeRest: "rest",
+      timerStarting: "Starting the {mode} timer...",
+      timerStarted: "The {mode} timer has started.",
+      timerStartedOffline: "The {mode} timer has started on this device. Sync resumes when you are back online.",
+      timerBlocked: "Another device is running a timer, so this one did not start. Choose “接管并继续” (take over and continue) in account sync.",
+      timerOffline: "Sync is not available right now. The timer continues on this device and sync is tried again when you are online.",
+      breathingFailed: "The audio could not be played. Try again.",
+      noiseFailed: "{name} failed to play{detail}.",
+      noiseErrorCode: " (media error {code})",
+      audioNotRead: "The audio file could not be read.",
     },
   };
 
@@ -540,7 +668,7 @@
   function t(key, replacements = {}) {
     let value = dictionaries[current]?.[key] || dictionaries["zh-CN"][key] || key;
     Object.entries(replacements).forEach(([name, replacement]) => {
-      value = value.replaceAll(`{${name}}`, String(replacement));
+      value = value.replaceAll(`{${name}}`, () => String(replacement));
     });
     return value;
   }
@@ -598,12 +726,14 @@
       ['[data-settings-section="daily-ai"]', "navDailyAi"],
       ['[data-settings-section="long-ai"]', "navLongAi"],
       ['[data-settings-section="soul"]', "navSoul"],
+      ['[data-settings-section="updates"]', "navUpdates"],
       ['[data-settings-section="help"]', "navHelp"],
       ['[data-section="general"] h3', "navGeneral"],
       ['[data-section="api"] h3', "navApi"],
       ['[data-section="daily-ai"] h3', "navDailyAi"],
       ['[data-section="long-ai"] h3', "navLongAi"],
       ['[data-section="soul"] h3', "navSoul"],
+      ['[data-section="updates"] h3', "navUpdates"],
       ['[data-section="help"] h3', "navHelp"],
       ["#api-test", "apiTest"],
       ["#planner-settings-save", "saveApi"],
@@ -659,7 +789,6 @@
     };
     [
       ["#planner-chat .chat-header strong", "plannerTitle"],
-      ["#planner-config", "chatConfigLoading"],
       ["#plan-empty", "planEmpty"],
       [".noise-rate-row label", "noiseRate"],
       ["#noise-custom-toggle", "customNoise"],
@@ -677,8 +806,12 @@
       ['[data-section="long-ai"] .settings-help', "longAiHelp"],
       ["#soul-form label span", "quoteLabel"],
       ["#soul-cancel-edit", "cancelEdit"],
-      ["#soul-save", "addQuote"],
-      ["#soul-default-library-toggle", "defaultQuoteLibrary"],
+      ['[data-section="updates"] .settings-help', "updatesHelp"],
+      ['[data-section="updates"] .update-version-row span', "currentVersion"],
+      ["#app-update-check", "checkUpdates"],
+      ["#app-update-install", "installNow"],
+      ["#reflection-cancel", "cancelEditing"],
+      ["#long-task-cancel", "cancel"],
       ['[data-section="help"] .settings-help', "helpText"],
       ["#settings-open-tutorial", "openGuide"],
       ["#app-alert-title", "alertTitle"],
@@ -769,10 +902,10 @@
     setSelectOption("#task-detail-reminder-kind", "daily", "dailyReminder");
     setSelectOption("#task-detail-reminder-kind", "weekly", "weeklyReminder");
     const weekdayNames = current === "en-US" ? ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] : ["一", "二", "三", "四", "五", "六", "日"];
-    document.querySelectorAll("#task-detail-reminder-weekdays .weekday-options label").forEach((label, index) => {
+    ["#task-detail-reminder-weekdays", "#long-reminder-weekdays"].forEach((group) => document.querySelectorAll(`${group} .weekday-options label`).forEach((label, index) => {
       const textNode = Array.from(label.childNodes).find((node) => node.nodeType === Node.TEXT_NODE);
       if (textNode) textNode.textContent = weekdayNames[index];
-    });
+    }));
     setSelectOption("#long-task-quadrant", "important-urgent", "importantUrgent");
     setSelectOption("#long-task-quadrant", "important-not-urgent", "importantNotUrgent");
     setSelectOption("#long-task-quadrant", "urgent-not-important", "urgentNotImportant");
@@ -782,8 +915,7 @@
     document.querySelectorAll('#distraction-interest option[value="interesting"], #modal-interest option[value="interesting"]').forEach((option) => option.textContent = t("interesting"));
     document.querySelectorAll('#distraction-interest option[value="boring"], #modal-interest option[value="boring"]').forEach((option) => option.textContent = t("boring"));
     const noiseVolumeLabel = document.querySelector(".noise-volume-row label");
-    const volumeValue = document.querySelector("#volume-value")?.textContent || "";
-    if (noiseVolumeLabel) noiseVolumeLabel.innerHTML = `${t("noiseVolume")} <span id="volume-value">${volumeValue}</span>`;
+    if (noiseVolumeLabel) noiseVolumeLabel.firstChild.textContent = `${t("noiseVolume")} `;
     const loopBanner = document.querySelector(".loop-banner");
     if (loopBanner) {
       const parts = t("focusLoop").split("→").map((part) => part.trim());
@@ -809,6 +941,10 @@
     if (soulInput) soulInput.placeholder = t("quotePlaceholder");
     const reflectionInput = document.querySelector("#reflection-input");
     if (reflectionInput) reflectionInput.placeholder = t("reflectionPlaceholder");
+    [["#long-ai-input", "longAiPlaceholder"], ["#api-profile-name", "profileNamePlaceholder"], ["#api-model", "modelPlaceholder"], ["#api-key", "apiKeyPlaceholder"]].forEach(([selector, key]) => {
+      const input = document.querySelector(selector);
+      if (input) input.placeholder = t(key);
+    });
     const modalDistractionInput = document.querySelector("#modal-distraction-text");
     if (modalDistractionInput) modalDistractionInput.placeholder = t("modalPlaceholder");
     document.querySelectorAll(".preset-row button[data-seconds]").forEach((button) => {

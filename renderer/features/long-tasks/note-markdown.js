@@ -7,52 +7,6 @@ function renderInlineMarkdown(value) {
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/\*([^*]+)\*/g, "<em>$1</em>");
 }
-function markdownToHTML(value) {
-  const lines = String(value || "").split(/\r?\n/);
-  const html = [];
-  let listType = "";
-  const closeList = () => {
-    if (listType) {
-      html.push(`</${listType}>`);
-      listType = "";
-    }
-  };
-  const openList = (type) => {
-    if (listType === type) return;
-    closeList();
-    html.push(`<${type}>`);
-    listType = type;
-  };
-  lines.forEach((line) => {
-    const trimmed = line.trim();
-    if (!trimmed) {
-      closeList();
-      return;
-    }
-    const heading = trimmed.match(/^(#{1,3})\s+(.+)$/);
-    if (heading) {
-      closeList();
-      html.push(`<h${heading[1].length}>${renderInlineMarkdown(heading[2])}</h${heading[1].length}>`);
-      return;
-    }
-    const listItem = trimmed.match(/^[-*]\s+(.+)$/);
-    if (listItem) {
-      openList("ul");
-      html.push(`<li>${renderInlineMarkdown(listItem[1])}</li>`);
-      return;
-    }
-    const orderedItem = trimmed.match(/^\d+[.)]\s+(.+)$/);
-    if (orderedItem) {
-      openList("ol");
-      html.push(`<li>${renderInlineMarkdown(orderedItem[1])}</li>`);
-      return;
-    }
-    closeList();
-    html.push(`<p>${renderInlineMarkdown(trimmed)}</p>`);
-  });
-  closeList();
-  return html.join("");
-}
 
 /** HTML of one source line. Text is escaped; images are limited to data: and deepstudy-image: addresses. */
 function markdownLineToHTML(value) {

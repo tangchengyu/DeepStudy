@@ -94,14 +94,13 @@ test("Enter splits a line, Backspace at its start joins it again and Ctrl+Z undo
   assert.equal(await page.saved(), "你好世界");
 });
 
-// Leaving a line redraws it, which moves the caret to its start before the column is read.
-test("the arrow keys move between lines and put the caret at the start", async () => {
+test("the arrow keys move between lines and keep the column", async () => {
   const page = await openNotes("一二三\n四五六");
   await page.edit(0, 2);
   assert.equal((await page.press("ArrowUp")).defaultPrevented, false);
   await page.press("ArrowDown");
   await page.advance(20);
-  assert.deepEqual(page.caret(), [1, 0]);
+  assert.deepEqual(page.caret(), [1, 2]);
   assert.equal((await page.press("ArrowUp", { shiftKey: true })).defaultPrevented, false);
   await page.press("ArrowUp");
   assert.equal(page.editing()[0], page.lines()[0]);

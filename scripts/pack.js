@@ -1,15 +1,10 @@
 // Helper script to run electron-builder with Chinese mirrors
-const { spawn, execSync } = require('child_process');
+const { spawn } = require('child_process');
+const path = require('path');
+const { stopBuildLeftovers } = require('./build-leftovers');
 
-// Auto-cleanup: kill zombie processes and old dist/ before building
-try {
-  execSync(
-    'powershell.exe -NoProfile -Command "Get-Process | Where-Object { $_.ProcessName -match \'deepstudy|7za\' } | Stop-Process -Force"',
-    { stdio: 'ignore', timeout: 5000 },
-  );
-} catch (e) {
-  // cleanup best-effort
-}
+// Stop programs of an earlier build that lock dist/. The installed app is left running.
+stopBuildLeftovers(path.join(__dirname, '..'));
 
 // Set mirrors for China
 process.env.ELECTRON_MIRROR = process.env.ELECTRON_MIRROR || 'https://npmmirror.com/mirrors/electron/';

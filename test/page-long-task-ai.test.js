@@ -30,6 +30,30 @@ test("a request is previewed and only applied after confirmation", async () => {
   assert.equal(page.$("#long-ai-preview").hidden, true);
 });
 
+test("the assistant answers and asks in the language of the page", async () => {
+  const operations = ["create", "update", "delete", "restore"].map((action) => ({ action, id: "a", task: { title: "x" } }));
+  let result = { operations };
+  const page = await openLongTasksPage({
+    storage: { "deepstudy.language.v1": "en-US" },
+    replies: { getAppPreferences: () => ({ language: "en-US" }), getLongTaskAiConfig: () => config({ api: { baseUrl: "", model: "" } }), chatWithLongTasks: () => { if (!result) throw new Error("offline"); return result; }, confirm: () => false },
+  });
+  assert.equal(page.text("#long-ai-config-summary"), "Not configured · API");
+  await ask(page, "a");
+  await page.click("#apply-ops");
+  result = { operations, fallback: true, warning: "Local rules" };
+  await ask(page, "b");
+  result = null;
+  await ask(page, "c");
+  assert.deepEqual(messages(page).filter(([role]) => role === "assistant").map(([, text]) => text), [
+    "4 change(s) are waiting for your confirmation.",
+    "Local rules\n4 change(s) are waiting for your confirmation. Check the reminder times and quadrants before you confirm.",
+    "Could not generate changes: offline",
+  ]);
+  assert.deepEqual(page.$$(".operation-item strong").map((node) => node.textContent), ["Add", "Change", "Delete", "Restore"]);
+  assert.deepEqual([page.text("#discard-ops"), page.text("#apply-ops")], ["Discard", "Apply"]);
+  assert.deepEqual(page.callsTo("confirm"), [["The changes include deletions. Continue?"]]);
+});
+
 test("discarding or starting a new chat drops the proposal", async () => {
   const page = await openLongTasksPage({ replies: { chatWithLongTasks: () => ({ operations: [{ action: "create", id: "", task: { title: "一" } }], fallback: true, warning: "本地识别" }) } });
   await ask(page, "一");

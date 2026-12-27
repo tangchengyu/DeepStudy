@@ -154,8 +154,6 @@ test("adding to the daily plan is forwarded to the main window", async (t) => {
   assert.equal(await h.invoke("daily-plan:add-task", { text: "运动" }), true);
   assert.deepEqual(h.take("send").map(([, , channel, args]) => [channel, args[0]]), [["daily-plan:add-task", { text: "读书", priority: true }], ["daily-plan:add-task", { text: "运动", priority: false }]]);
   await assert.rejects(h.invoke("daily-plan:add-task"), { message: "任务名称不能为空。" });
-  assert.equal(await h.invoke("daily-plan:sync", { date: "2026-03-04", tasks: [] }), true);
-  assert.equal(await h.invoke("daily-plan:sync", null), true);
 });
 
 const dueTask = (id, title) => task(id, { title, reminder: { kind: "once", at: "2026-03-04T05:06:00Z", enabled: true } });

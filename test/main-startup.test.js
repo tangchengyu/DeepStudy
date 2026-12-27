@@ -31,7 +31,7 @@ test("startup keeps its order: profile path, sync, app id, instance lock, then c
   assert.deepEqual(names.slice(0, expected.length), expected);
   assert.equal(h.windows.length, 0, "no window before Electron is ready");
   assert.deepEqual(new Set(names.slice(expected.length, -1)), new Set(["ipc.handle"]), "every channel is registered synchronously");
-  assert.equal(h.handlers.size, 81);
+  assert.equal(h.handlers.size, 80);
   await h.ready();
   assert.deepEqual(h.take("window", "tray").map(([name]) => name), ["window", "tray"]);
 });

@@ -77,6 +77,10 @@ test("invalid settings are rejected before anything is written", async (t) => {
   await assert.rejects(h.invoke("planner:save-config", { api: { ...base, apiKey: "" } }), { message: "API 模式需要模型名称和 API Key。" });
   await assert.rejects(h.invoke("planner:save-config", { api: { ...base, model: "" } }), { message: "API 模式需要模型名称和 API Key。" });
   await assert.rejects(h.invoke("planner:save-config", { api: { ...base, baseUrl: "ftp://a.example" } }), { message: "服务地址必须以 http:// 或 https:// 开头。" });
+  for (const baseUrl of ["api.example/v1", "a.example:8080", "https://"]) {
+    await assert.rejects(h.invoke("planner:save-config", { api: { ...base, baseUrl } }), { message: /^服务地址/ });
+  }
+  await assert.rejects(h.invoke("app:test-api-config", { ...base, baseUrl: "api.example/v1" }), { message: "服务地址格式不正确，请填写以 http:// 或 https:// 开头的完整地址。" });
   available = false;
   await assert.rejects(h.invoke("planner:save-config", { api: base }), { message: "当前系统无法安全保存 API Key。" });
   assert.equal(h.exists("planner-settings.json"), false);
@@ -101,8 +105,7 @@ test("deleting a profile removes it from both scopes and picks a new active one"
   const result = await h.invoke("planner:delete-api-profile", " one ");
   assert.equal(result.apiProfiles.some(({ id }) => id === "one"), false);
   assert.equal(h.readJson("planner-settings.json").activeApiProfileId, result.activeApiProfileId);
-  // The other scope compares the untrimmed id, so a padded id leaves it alone.
-  assert.equal(h.readJson("long-task-ai-settings.json").apiProfiles.length, 2);
+  assert.deepEqual(h.readJson("long-task-ai-settings.json").apiProfiles.map(({ id }) => id), ["three"]);
   await h.invoke("long-tasks:delete-api-profile", "three");
   assert.deepEqual(h.readJson("planner-settings.json").apiProfiles.map(({ id }) => id), ["two"]);
   await assert.rejects(h.invoke("planner:delete-api-profile", ""), { message: "请选择要删除的 API 配置。" });

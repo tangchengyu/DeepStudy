@@ -27,7 +27,7 @@ function dragEvent(type, data, extra = {}) {
   });
 }
 
-test("daily tasks are added, prioritised, completed, removed and synced to the main process", async () => {
+test("daily tasks are added, prioritised, completed, removed and stored", async () => {
   const page = await openPlan();
   assert.equal(page.$("#plan-empty").hidden, false);
   await page.add("- [PRIORITY]  读   书");
@@ -36,7 +36,6 @@ test("daily tasks are added, prioritised, completed, removed and synced to the m
   assert.equal(page.$("#plan-input").value, "运动");
   assert.deepEqual(page.items(), ["⭐读 书", "运动"]);
   assert.deepEqual(page.tasks().map(({ text, priority, done, order }) => [text, priority, done, order]), [["读 书", true, false, 0], ["运动", false, false, 1]]);
-  assert.equal(page.callsTo("syncDailyPlan").at(-1)[0].tasks.length, 2);
 
   const item = page.$$("#plan-list .plan-item")[1];
   item.dispatchEvent(new FakeEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 900, clientY: 10 }));

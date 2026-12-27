@@ -1,7 +1,7 @@
 // The sentences on the welcome page and the list that manages them.
 
 /**
- * @returns {{ fitGateQuote(): void, reloadFromStorage(): void }} fitGateQuote() resizes the sentence to its frame on the next frames.
+ * @returns {{ fitGateQuote(): void, reloadFromStorage(): void, refreshLanguage(): void }} fitGateQuote() resizes the sentence to its frame on the next frames.
  */
 function createSoulQuotes() {
   const DEFAULT_QUOTE = "Attention Is All You Need";
@@ -63,18 +63,21 @@ function createSoulQuotes() {
   function renderDefaultLibraryButton() {
     if (!defaultLibraryButton) return;
     defaultLibraryButton.textContent = defaultLibraryEnabled
-      ? "取消默认的“好句库”"
-      : "使用默认的“好句库”";
+      ? tr("disableQuoteLibrary")
+      : tr("defaultQuoteLibrary");
     defaultLibraryButton.classList.toggle("active", defaultLibraryEnabled);
     defaultLibraryButton.setAttribute("aria-pressed", String(defaultLibraryEnabled));
     defaultLibraryButton.title = defaultLibraryEnabled
-      ? "已启用默认好句库；再次点击后，欢迎界面只随机展示自定义好句子。"
-      : "点击后，欢迎界面会从默认好句库和自定义好句子中随机展示；默认库句子不会出现在下方列表。";
+      ? tr("quoteLibraryOnTip")
+      : tr("quoteLibraryOffTip");
+  }
+  function renderSaveButton() {
+    saveButton.textContent = editIdInput.value ? tr("saveQuote") : tr("addQuote");
   }
   function clearForm() {
     editIdInput.value = "";
     textInput.value = "";
-    saveButton.textContent = "添加句子";
+    renderSaveButton();
     cancelEditButton.hidden = true;
   }
   function pickRandomQuote(currentText = "") {
@@ -134,7 +137,7 @@ function createSoulQuotes() {
     if (!quotes.length) {
       const empty = document.createElement("div");
       empty.className = "soul-empty";
-      empty.textContent = "还没有好句子";
+      empty.textContent = tr("noQuotes");
       list.append(empty);
       return;
     }
@@ -149,11 +152,11 @@ function createSoulQuotes() {
       const edit = document.createElement("button");
       edit.type = "button";
       edit.className = "secondary-btn compact";
-      edit.textContent = "修改";
+      edit.textContent = tr("editQuote");
       edit.addEventListener("click", () => {
         editIdInput.value = quote.id;
         textInput.value = quote.text;
-        saveButton.textContent = "保存修改";
+        renderSaveButton();
         cancelEditButton.hidden = false;
         textInput.focus();
       });
@@ -161,7 +164,7 @@ function createSoulQuotes() {
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "secondary-btn compact danger-lite";
-      remove.textContent = "删除";
+      remove.textContent = tr("delete");
       remove.addEventListener("click", () => {
         quotes = quotes.filter((item) => item.id !== quote.id);
         save();
@@ -172,6 +175,12 @@ function createSoulQuotes() {
       row.append(text, edit, remove);
       list.append(row);
     });
+  }
+  /** Shows the buttons and the list in the current language. */
+  function refreshLanguage() {
+    renderSaveButton();
+    renderDefaultLibraryButton();
+    renderList();
   }
   function reloadFromStorage() {
     quotes = load();
@@ -220,8 +229,7 @@ function createSoulQuotes() {
     new ResizeObserver(scheduleGateQuoteFit).observe(quoteScreen);
   }
   document.fonts?.ready?.then(scheduleGateQuoteFit).catch(() => {});
-  renderDefaultLibraryButton();
+  refreshLanguage();
   renderGateQuote();
-  renderList();
-  return { fitGateQuote: scheduleGateQuoteFit, reloadFromStorage };
+  return { fitGateQuote: scheduleGateQuoteFit, reloadFromStorage, refreshLanguage };
 }

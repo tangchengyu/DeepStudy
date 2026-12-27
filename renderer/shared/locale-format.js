@@ -10,7 +10,7 @@ function todayKey(date = new Date()) {
 function tr(key, replacements = {}) {
   let value = window.DeepStudyI18n?.t?.(key) || key;
   Object.entries(replacements).forEach(([name, replacement]) => {
-    value = value.replaceAll(`{${name}}`, String(replacement));
+    value = value.replaceAll(`{${name}}`, () => String(replacement));
   });
   return value;
 }
