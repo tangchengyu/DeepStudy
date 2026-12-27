@@ -232,7 +232,7 @@ test("the whole ball can be grabbed, including the open capsule", () => {
 });
 
 test("the card view tolerates the size rounding of fractional display scaling", () => {
-  const main = read("main.js");
+  const main = read("src", "main", "platform", "windows.js");
   assert.match(main, /w > minW \+ CARD_SIZE_TOLERANCE \|\| h > minH \+ CARD_SIZE_TOLERANCE/);
   assert.match(main, /setTimeout\(leaveCardViewIfEnlarged, CARD_RESIZE_SETTLE_MS\)/);
 });
@@ -262,20 +262,21 @@ test("hovering a flashing ball acknowledges the reminder", async (t) => {
 });
 
 test("focus starts without a duration dialog and long sessions keep their hours", () => {
-  const app = read("renderer", "app.js");
+  const focusModeJs = read("renderer", "features", "focus", "focus-mode.js");
   const html = read("renderer", "index.html");
   assert.doesNotMatch(html, /focus-duration-modal/);
-  assert.match(app, /display\.textContent = formatFlexibleClock\(isStopwatch\(\) \? elapsedMs\(\) : remaining\)/);
-  assert.match(app, /const granted = isStopwatch\(\) \|\| await claimActiveTimer/);
-  assert.match(app, /if \(activeMode === "habit"\) switchMode\("focus"\)/);
+  assert.match(focusModeJs, /display\.textContent = formatFlexibleClock\(isStopwatch\(\) \? elapsedMs\(\) : remaining\)/);
+  assert.match(focusModeJs, /const granted = isStopwatch\(\) \|\| await claimActiveTimer/);
+  assert.match(read("renderer", "features", "navigation", "window-controls.js"), /if \(getActiveMode\(\) === "habit"\) switchMode\("focus"\)/);
 });
 
 test("showing the main window always puts the ball away", () => {
-  assert.match(read("main.js"), /mainWindow\.on\("show", closeFocusBall\)/);
+  assert.match(read("src", "main", "platform", "windows.js"), /mainWindow\.on\("show", onMainWindowShown\)/);
+  assert.match(read("main.js"), /onMainWindowShown: \(\) => focusBall\.close\(\)/);
 });
 
 test("always on top uses a floating level on macOS", () => {
-  assert.match(read("main.js"), /process\.platform === "darwin"\) return isTimerWindow\(win\) \? "torn-off-menu" : "floating"/);
+  assert.match(read("src", "main", "platform", "windows.js"), /process\.platform === "darwin"\) return isTimerWindow\(win\) \? "torn-off-menu" : "floating"/);
 });
 
 test("new card view copy exists in both languages", () => {

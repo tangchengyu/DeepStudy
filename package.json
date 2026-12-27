@@ -57,6 +57,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "src/**",
       "build/**",
       "renderer/**",
       "packages/sync-contract/**",

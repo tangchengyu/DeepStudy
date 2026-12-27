@@ -3,11 +3,17 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { createAppReadyRunner } = require("../renderer/app-lifecycle");
+const { mainModule, rendererModule, wholeLongTaskPage, wholeMainPage, wholeMainProcess } = require("./helpers/source");
 
 const root = path.join(__dirname, "..");
 const appJs = fs.readFileSync(path.join(root, "renderer", "app.js"), "utf8");
+const aiSettingsJs = rendererModule("features", "long-tasks", "ai-settings.js");
+const appSettingsJs = rendererModule("features", "settings", "app-settings.js");
 const longTasksJs = fs.readFileSync(path.join(root, "renderer", "long-tasks.js"), "utf8");
-const mainJs = fs.readFileSync(path.join(root, "main.js"), "utf8");
+const windowsJs = mainModule("platform", "windows.js");
+const aiPromptsJs = mainModule("services", "ai-prompts.js");
+const aiClientJs = mainModule("services", "ai-client.js");
+const longTaskAiJs = mainModule("services", "long-task-ai-service.js");
 
 test("defers macOS window restoration until Electron is ready", async () => {
   let ready = false;
@@ -43,54 +49,62 @@ test("runs window restoration on the next microtask after Electron is ready", as
 });
 
 test("initializes mode state before startup code can invoke switchMode", () => {
+  const position = (source, text) => {
+    assert.ok(source.includes(text), text);
+    return source.indexOf(text);
+  };
+  const navigationJs = rendererModule("features", "navigation", "mode-navigation.js");
   assert.ok(
-    appJs.indexOf('let activeMode = "focus";') < appJs.indexOf("const PlannerBridge"),
-    "activeMode must be initialized before bridge/tutorial callbacks can call switchMode",
+    position(navigationJs, 'let activeMode = "focus";') < position(navigationJs, "function switchMode(mode)"),
+    "activeMode must be initialized before anything can call switchMode",
   );
+  for (const user of ["const FocusMode =", "const DistractionModal =", "const RestMode =", "const FocusBall =", "setupWindowControls("]) {
+    assert.ok(position(appJs, "createModeNavigation(") < position(appJs, user), `navigation must exist before ${user}`);
+  }
 });
 
 test("window focus recovery preserves the user's always-on-top state", () => {
-  assert.match(mainJs, /const wasAlwaysOnTop = mainWindow\.isAlwaysOnTop\(\)/);
-  assert.match(mainJs, /setTimeout\(\(\) => \{\s*if \(!mainWindow \|\| mainWindow\.isDestroyed\(\)\) return;\s*mainWindow\.setAlwaysOnTop\(wasAlwaysOnTop/s);
+  assert.match(windowsJs, /const wasAlwaysOnTop = mainWindow\.isAlwaysOnTop\(\)/);
+  assert.match(windowsJs, /setTimeout\(\(\) => \{\s*if \(!mainWindow \|\| mainWindow\.isDestroyed\(\)\) return;\s*mainWindow\.setAlwaysOnTop\(wasAlwaysOnTop/s);
 });
 
 test("planner network errors report the configured API base URL", () => {
-  assert.match(mainJs, /modelNetworkError\(error,\s*settings\.api\.baseUrl\)/);
-  assert.doesNotMatch(mainJs, /modelNetworkError\(error,\s*api\.baseUrl\)/);
+  assert.match(aiClientJs, /modelNetworkError\(error,\s*settings\.api\.baseUrl\)/);
+  assert.doesNotMatch(wholeMainProcess(), /modelNetworkError\(error,\s*api\.baseUrl\)/);
 });
 
 test("the API test path uses a dedicated Gemini-aware request", () => {
-  assert.match(mainJs, /function testApiConfiguration\(input = \{\}\)/);
-  assert.match(mainJs, /buildApiTestMessages/);
-  assert.match(mainJs, /buildChatCompletionBody/);
-  assert.match(mainJs, /function testApiConfiguration\(input = \{\}\)[\s\S]*max_tokens:\s*128/s);
-  assert.doesNotMatch(mainJs, /function testApiConfiguration\(input = \{\}\)[\s\S]*max_tokens:\s*16/s);
-  assert.match(mainJs, /reasoning_effort/);
-  assert.match(mainJs, /gemini-3\.5-flash/);
+  assert.match(aiClientJs, /function testApiConfiguration\(input = \{\}\)/);
+  assert.match(aiClientJs, /buildApiTestMessages/);
+  assert.match(aiClientJs, /buildChatCompletionBody/);
+  assert.match(aiClientJs, /function testApiConfiguration\(input = \{\}\)[\s\S]*max_tokens:\s*128/s);
+  assert.doesNotMatch(wholeMainProcess(), /max_tokens:\s*16/);
+  assert.match(aiClientJs, /reasoning_effort/);
+  assert.match(aiClientJs, /gemini-3\.5-flash/);
 });
 
 test("long-task AI still has a structured request helper for the shared Gemini path", () => {
-  assert.match(mainJs, /async function requestStructuredModel\(messages, signal, settingsOverride\)/);
-  assert.match(mainJs, /requestStructuredModel\(messages, null, settings\)/);
-  assert.match(mainJs, /buildChatCompletionBody\(messages, settings, \{\s*max_tokens:\s*700,\s*temperature:\s*0,\s*\}\)/s);
+  assert.match(aiClientJs, /async function requestStructuredModel\(messages, signal, settingsOverride\)/);
+  assert.match(longTaskAiJs, /requestStructuredModel\(messages, null, settings\)/);
+  assert.match(aiClientJs, /buildChatCompletionBody\(messages, settings, \{\s*max_tokens:\s*700,\s*temperature:\s*0,\s*\}\)/s);
 });
 
 test("new API profiles clear stale fields before creating a blank config", () => {
-  assert.match(appJs, /function startNewApiProfile\(\)[\s\S]*\$\("#api-base-url"\)\.value = ""/s);
-  assert.match(appJs, /function startNewApiProfile\(\)[\s\S]*\$\("#api-model"\)\.value = ""/s);
-  assert.match(appJs, /function startNewApiProfile\(\)[\s\S]*\$\("#api-model-preset"\)\.value = "custom"/s);
-  assert.match(longTasksJs, /function startNewProfile\(\)[\s\S]*\$\("#long-api-base-url"\)\.value = ""/s);
-  assert.match(longTasksJs, /function startNewProfile\(\)[\s\S]*\$\("#long-api-model"\)\.value = ""/s);
-  assert.match(longTasksJs, /function startNewProfile\(\)[\s\S]*\$\("#long-api-model-preset"\)\.value = "custom"/s);
+  assert.match(appSettingsJs, /function startNewApiProfile\(\)[\s\S]*\$\("#api-base-url"\)\.value = ""/s);
+  assert.match(appSettingsJs, /function startNewApiProfile\(\)[\s\S]*\$\("#api-model"\)\.value = ""/s);
+  assert.match(appSettingsJs, /function startNewApiProfile\(\)[\s\S]*\$\("#api-model-preset"\)\.value = "custom"/s);
+  assert.match(aiSettingsJs, /function startNewProfile\(\)[\s\S]*\$\("#long-api-base-url"\)\.value = ""/s);
+  assert.match(aiSettingsJs, /function startNewProfile\(\)[\s\S]*\$\("#long-api-model"\)\.value = ""/s);
+  assert.match(aiSettingsJs, /function startNewProfile\(\)[\s\S]*\$\("#long-api-model-preset"\)\.value = "custom"/s);
 });
 
 test("settings modals no longer close from backdrop clicks", () => {
-  assert.doesNotMatch(appJs, /modal\.addEventListener\("click", \(event\) => \{\s*if \(event\.target === modal\) close\(\);\s*\}\);/s);
-  assert.doesNotMatch(longTasksJs, /modal\.addEventListener\("click", \(event\) => \{ if \(event\.target === modal\) close\(\); \}\);/s);
+  assert.doesNotMatch(wholeMainPage(), /modal\.addEventListener\("click", \(event\) => \{\s*if \(event\.target === modal\) close\(\);\s*\}\);/s);
+  assert.doesNotMatch(wholeLongTaskPage(), /modal\.addEventListener\("click", \(event\) => \{ if \(event\.target === modal\) close\(\); \}\);/s);
 });
 
 test("default daily AI preference prompt owns optional reading and exercise suggestions", () => {
-  assert.match(mainJs, /DEFAULT_DAILY_USER_PROMPT[\s\S]*读书[\s\S]*运动/);
-  assert.match(appJs, /daily: "请根据我的表达习惯[\s\S]*读书[\s\S]*运动/);
-  assert.match(mainJs, /LEGACY_DAILY_USER_PROMPTS/);
+  assert.match(aiPromptsJs, /DEFAULT_DAILY_USER_PROMPT[\s\S]*读书[\s\S]*运动/);
+  assert.match(appSettingsJs, /daily: "请根据我的表达习惯[\s\S]*读书[\s\S]*运动/);
+  assert.match(aiPromptsJs, /LEGACY_DAILY_USER_PROMPTS/);
 });

@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { sliceBetween } = require("./helpers/source");
 
 const source = fs.readFileSync(path.join(__dirname, "../renderer/long-tasks.js"), "utf8");
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -54,8 +55,8 @@ function createEditor() {
     initial: clone(initial),
   });
   vm.runInContext([
-    source.slice(source.indexOf("let tasks ="), source.indexOf("const localImageUrls")),
-    source.slice(source.indexOf("function currentDetailTask()"), source.indexOf("function showLongUndo(")),
+    sliceBetween(source, "let tasks =", "// The parts of the page."),
+    sliceBetween(source, "function currentDetailTask()", "function setVisibleView("),
     source.slice(source.indexOf("function renderTaskDetail("), source.indexOf("function render()")),
     "function render() { const task = currentDetailTask(); if (task) renderTaskDetail(task); }",
     "tasks = [initial]; viewState = { mode: 'detail', taskId: initial.id }; render();",

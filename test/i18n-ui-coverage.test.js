@@ -2,9 +2,13 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { rendererModule, wholeMainPage } = require("./helpers/source");
 
 const renderer = path.join(__dirname, "..", "renderer");
 const appJs = fs.readFileSync(path.join(renderer, "app.js"), "utf8");
+const whiteNoiseJs = rendererModule("features", "audio", "white-noise.js");
+const distractionListJs = rendererModule("features", "distractions", "distraction-list.js");
+const dailyPlanJs = rendererModule("features", "daily-plan", "daily-plan.js");
 const i18nJs = fs.readFileSync(path.join(renderer, "i18n.js"), "utf8");
 const styles = fs.readFileSync(path.join(renderer, "styles.css"), "utf8");
 const timerHtml = fs.readFileSync(path.join(renderer, "timer.html"), "utf8");
@@ -27,20 +31,20 @@ test("dynamic focus, rest, and habit content uses translated copy", () => {
     assert.match(i18nJs, new RegExp(`${key}:`));
   }
   for (const key of dynamicKeys) {
-    assert.match(appJs, new RegExp(`tr\\(\\"${key}\\"\\)`));
+    assert.match(distractionListJs, new RegExp(`tr\\(\\"${key}\\"\\)`));
   }
-  assert.doesNotMatch(appJs, /"controllable-interesting": \["可控 \+ 有意思"/);
+  assert.doesNotMatch(wholeMainPage(), /"controllable-interesting": \["可控 \+ 有意思"/);
 });
 
 test("language changes rerender dynamic app views", () => {
   assert.match(i18nJs, /deepstudy:language-changed/);
   assert.match(appJs, /addEventListener\("deepstudy:language-changed",\s*refreshLocaleSensitiveViews\)/);
-  assert.match(appJs, /return \{ addTasks, getTasks, reloadFromStorage, render \}/);
+  assert.match(dailyPlanJs, /return \{ addTasks, getTasks, reloadFromStorage, render \}/);
 });
 
 test("white-noise popover is promoted to the root overlay layer", () => {
-  assert.match(appJs, /document\.body\.append\(popover\)/);
-  assert.match(appJs, /--noise-popover-max-height/);
+  assert.match(whiteNoiseJs, /document\.body\.append\(popover\)/);
+  assert.match(whiteNoiseJs, /--noise-popover-max-height/);
   assert.match(styles, /#noise-popover\s*\{[^}]*z-index:\s*250/s);
 });
 

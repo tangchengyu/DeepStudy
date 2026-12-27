@@ -1,0 +1,324 @@
+// Daily reflections: editing, history, export and the completed tasks added to them.
+
+/**
+ * Connects the reflection card, migrates entries of older versions and adds today's completed tasks.
+ * @param {object} deps
+ * @param {{ getTasks(): object[] }} deps.DailyPlan
+ * @returns {{
+ *   syncCompletedTasks(tasks: object[]): void,
+ *   syncCompletedLongTask(task: object): void,
+ *   removeCompletedLongTask(task: object): void,
+ *   reloadFromStorage(): void,
+ * }} reloadFromStorage() keeps text the user has not saved yet.
+ */
+function createReflections({ DailyPlan }) {
+  let items = readJSON(KEYS.reflections, []);
+  let editingId = null;
+  let completedLongReflectionTasks = [];
+  const input = $("#reflection-input");
+
+  function migrateLegacyAutoBlock() {
+    const migrated = [];
+    items.forEach((item) => {
+      if (["completed-task", "completed-task-summary"].includes(item.kind)) {
+        migrated.push(item);
+        return;
+      }
+      const block = String(item.content || "").match(
+        /【今日已完成任务（自动同步）】\s*([\s\S]*?)\s*【自动同步结束】/,
+      );
+      if (block) {
+        block[1]
+          .split("\n")
+          .map((line) => line.replace(/^\s*-\s*/, "").trim())
+          .filter(Boolean)
+          .forEach((text, index) =>
+            migrated.push({
+              id: `${item.id}-task-${index + 1}`,
+              date: item.date,
+              content: `已完成：${text}`,
+              kind: "completed-task",
+              updatedAt: item.updatedAt + index + 1,
+            }),
+          );
+      }
+      const content = PlannerUtils.mergeCompletedTasksIntoReflection(
+        item.content,
+        [],
+      );
+      if (content)
+        migrated.push({ ...item, kind: item.kind || "manual", content });
+    });
+    items = migrated;
+    const completedDates = [
+      ...new Set(
+        items
+          .filter((item) => item.kind?.startsWith("completed-task"))
+          .map((item) => item.date),
+      ),
+    ];
+    completedDates.forEach((date) => {
+      items = PlannerUtils.syncCompletedTaskEntries(
+        items,
+        [],
+        date,
+        Date.now(),
+        createId,
+      );
+    });
+  }
+
+  function syncCompletedTasks(tasks) {
+    const taskSource = [
+      ...(Array.isArray(tasks) ? tasks : []),
+      ...completedLongReflectionTasks,
+    ];
+    const next = PlannerUtils.syncCompletedTasksIntoReflection(
+      items,
+      taskSource,
+      todayKey(),
+      Date.now(),
+      createId,
+    );
+    if (JSON.stringify(next) === JSON.stringify(items)) return;
+    items = next;
+    writeJSON(KEYS.reflections, items);
+    const today = items.find(
+      (item) => item.date === todayKey() && !item.kind?.startsWith("completed-task"),
+    );
+    if (!editingId) input.value = today?.content || "";
+    render();
+  }
+
+  function syncCompletedLongTask(task) {
+    if (!task?.id || !task.title) return;
+    const sourceId = `long-${task.id}`;
+    completedLongReflectionTasks = completedLongReflectionTasks.filter((item) => item.id !== sourceId);
+    completedLongReflectionTasks.push({
+      id: sourceId,
+      text: task.title,
+      done: true,
+      createdAt: Number(task.createdAt) || Number(task.completedAt) || Date.now(),
+      completedAt: Number(task.completedAt) || Date.now(),
+    });
+    syncCompletedTasks(DailyPlan.getTasks());
+  }
+
+  function removeCompletedLongTask(task) {
+    if (!task?.id || !task.title) return;
+    const sourceId = `long-${task.id}`;
+    completedLongReflectionTasks = completedLongReflectionTasks.filter((item) => item.id !== sourceId);
+    const completedLine = `已完成：${task.title}`;
+    items = items
+      .map((item) => {
+        if (item.date !== todayKey() || !item.kind?.startsWith("completed-task")) return item;
+        if (item.sourceTaskId === sourceId) return null;
+        if (Array.isArray(item.sourceTaskIds) && item.sourceTaskIds.includes(sourceId)) {
+          const lines = String(item.content || "")
+            .split("\n")
+            .filter((line) => line.trim() && line.trim() !== completedLine);
+          if (!lines.length) return null;
+          return {
+            ...item,
+            content: lines.join("\n"),
+            sourceTaskIds: item.sourceTaskIds.filter((id) => id !== sourceId),
+            updatedAt: Date.now(),
+          };
+        }
+        return item;
+      })
+      .filter(Boolean);
+    writeJSON(KEYS.reflections, items);
+    syncCompletedTasks(DailyPlan.getTasks());
+    render();
+  }
+  function reloadFromStorage() {
+    const previous = items.find((item) => editingId
+      ? item.id === editingId
+      : item.date === todayKey() && !item.kind?.startsWith("completed-task"));
+    const hasDraft = input.value !== (previous?.content || "");
+    items = readJSON(KEYS.reflections, []);
+    selectedIds.clear();
+    if (!items.some((item) => item.id === editingId)) editingId = null;
+    if (!editingId && !hasDraft) {
+      const today = items.find(
+        (item) => item.date === todayKey() && !item.kind?.startsWith("completed-task"),
+      );
+      input.value = today?.content || "";
+    }
+    render();
+  }
+
+  const selectedIds = new Set();
+
+  function groupItemsByDate() {
+    const groups = new Map();
+    [...items].sort((a, b) => (
+      String(b.date || "").localeCompare(String(a.date || "")) || (b.updatedAt - a.updatedAt)
+    )).forEach((item) => {
+      if (!groups.has(item.date)) groups.set(item.date, []);
+      groups.get(item.date).push(item);
+    });
+    return groups;
+  }
+
+  function render() {
+    $("#reflection-count").textContent = `${input.value.length} / 300–500`;
+    const root = $("#reflection-list");
+    root.replaceChildren();
+    if (!items.length) {
+      root.innerHTML = '<p class="subtle">暂无记录</p>';
+    } else {
+      groupItemsByDate().forEach((dayItems, date) => {
+        const day = document.createElement("div");
+        day.className = "reflection-day";
+        const allDaySelected = dayItems.length > 0 && dayItems.every((item) => selectedIds.has(item.id));
+        const dayHeader = document.createElement("div");
+        dayHeader.className = "reflection-day-header";
+        dayHeader.innerHTML = `<label><input type="checkbox" data-date="${escapeHTML(date)}" ${allDaySelected ? "checked" : ""}> ${escapeHTML(date)} · ${dayItems.length} 条</label>`;
+        day.append(dayHeader);
+        dayItems.forEach((item) => {
+          const entry = document.createElement("div");
+          entry.className = `reflection-entry ${item.kind?.startsWith("completed-task") ? "auto-task" : ""}`;
+          entry.innerHTML = `<input type="checkbox" data-select-id="${escapeHTML(item.id)}" ${selectedIds.has(item.id) ? "checked" : ""}><p>${escapeHTML(item.content)}</p><div class="reflection-entry-actions"><button class="reflection-action edit" type="button" data-action="edit" data-id="${escapeHTML(item.id)}">编辑</button><button class="reflection-action delete" type="button" data-action="delete" data-id="${escapeHTML(item.id)}">删除</button></div>`;
+          day.append(entry);
+        });
+        root.append(day);
+      });
+    }
+    $("#reflection-save").textContent = editingId ? "更新" : "保存";
+    $("#reflection-cancel").hidden = !editingId;
+    $(".reflection-card").classList.toggle("editing", Boolean(editingId));
+  }
+  input.addEventListener("input", render);
+  $("#reflection-save").addEventListener("click", () => {
+    const content = input.value.trim();
+    if (!content) return;
+    const existing = editingId
+      ? items.find((item) => item.id === editingId)
+      : items.find(
+          (item) => item.date === todayKey() && !item.kind?.startsWith("completed-task"),
+        );
+    if (existing) {
+      existing.content = content;
+      existing.updatedAt = Date.now();
+    } else
+      items.push({
+        id: createId(),
+        date: todayKey(),
+        content,
+        kind: "manual",
+        updatedAt: Date.now(),
+      });
+    writeJSON(KEYS.reflections, items);
+    editingId = null;
+    input.value = "";
+    render();
+  });
+  $("#reflection-cancel").addEventListener("click", () => {
+    editingId = null;
+    input.value =
+      items.find(
+        (item) => item.date === todayKey() && !item.kind?.startsWith("completed-task"),
+      )?.content || "";
+    render();
+  });
+  $("#reflection-list").addEventListener("click", (event) => {
+    const checkbox = event.target.closest('input[type="checkbox"]') || event.target.closest("label")?.querySelector('input[type="checkbox"]');
+    if (checkbox) {
+      const date = checkbox.dataset.date;
+      if (date) {
+        const dayItems = items.filter((item) => item.date === date);
+        const allSelected = dayItems.every((item) => selectedIds.has(item.id));
+        dayItems.forEach((item) => {
+          if (allSelected) selectedIds.delete(item.id);
+          else selectedIds.add(item.id);
+        });
+      } else {
+        const id = checkbox.dataset.selectId;
+        if (selectedIds.has(id)) selectedIds.delete(id);
+        else selectedIds.add(id);
+      }
+      render();
+      return;
+    }
+    const button = event.target.closest(".reflection-action");
+    if (!button) return;
+    const item = items.find((entry) => entry.id === button.dataset.id);
+    if (!item) return;
+    if (button.dataset.action === "edit") {
+      editingId = item.id;
+      input.value = item.content;
+      input.focus();
+      render();
+      return;
+    }
+    if (!confirm(`删除 ${item.date} 的这条记录？`)) return;
+    items = items.filter((entry) => entry.id !== item.id);
+    selectedIds.delete(item.id);
+    if (editingId === item.id) {
+      editingId = null;
+      input.value = "";
+    }
+    writeJSON(KEYS.reflections, items);
+    render();
+  });
+  $("#reflection-select-all").addEventListener("click", () => {
+    items.forEach((item) => selectedIds.add(item.id));
+    render();
+  });
+  $("#reflection-deselect-all").addEventListener("click", () => {
+    selectedIds.clear();
+    render();
+  });
+  $("#reflection-delete-selected").addEventListener("click", () => {
+    if (!selectedIds.size) return alert("请先选择要删除的记录。");
+    if (!confirm(`确定删除选中的 ${selectedIds.size} 条记录？`)) return;
+    items = items.filter((entry) => !selectedIds.has(entry.id));
+    if (editingId && selectedIds.has(editingId)) {
+      editingId = null;
+      input.value = "";
+    }
+    selectedIds.clear();
+    writeJSON(KEYS.reflections, items);
+    render();
+  });
+  $("#reflection-export-selected").addEventListener("click", async () => {
+    if (!selectedIds.size) return alert("请先选择要导出的记录。");
+    const selected = items.filter((item) => selectedIds.has(item.id)).sort((a, b) => a.date.localeCompare(b.date));
+    const content = [
+      "专注力历史记录（已选）",
+      "",
+      ...selected.flatMap((x) => [`【${x.date}】`, x.content, ""]),
+    ].join("\r\n");
+    if (window.electronAPI)
+      await window.electronAPI.saveFile({
+        content,
+        defaultName: `专注力历史记录_${todayKey()}.txt`,
+      });
+  });
+  $("#reflection-export").addEventListener("click", async () => {
+    const all = [...items].sort((a, b) => a.date.localeCompare(b.date));
+    const content = [
+      "专注力每日反思（全部历史记录）",
+      "",
+      ...all.flatMap((x) => [`【${x.date}】`, x.content, ""]),
+    ].join("\r\n");
+    if (window.electronAPI)
+      await window.electronAPI.saveFile({
+        content,
+        defaultName: `专注力反思_${todayKey()}.txt`,
+      });
+  });
+  migrateLegacyAutoBlock();
+  writeJSON(KEYS.reflections, items);
+  syncCompletedTasks(DailyPlan.getTasks());
+  window.electronAPI?.onLongTaskCompleted(syncCompletedLongTask);
+  window.electronAPI?.onLongTaskCompletionUndone?.(removeCompletedLongTask);
+  const today = items.find(
+    (item) => item.date === todayKey() && !item.kind?.startsWith("completed-task"),
+  );
+  if (today) input.value = today.content;
+  render();
+  return { syncCompletedTasks, syncCompletedLongTask, removeCompletedLongTask, reloadFromStorage };
+}

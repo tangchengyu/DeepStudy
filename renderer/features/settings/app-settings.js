@@ -1,0 +1,463 @@
+// The settings window: language, API profiles, AI preferences and updates.
+
+/**
+ * Connects the settings window and loads the saved configuration.
+ * @param {object} deps
+ * @param {object} deps.PlannerBridge Result of ElectronBridge.createElectronBridge(); its calls reject with a readable message.
+ * @returns {{ open(section?: string): Promise<void>, close(): void, refreshSummary(): Promise<object> }}
+ */
+function createAppSettings({ PlannerBridge }) {
+  const modal = $("#planner-settings-modal");
+  const status = $("#planner-settings-status");
+  let apiProfiles = [];
+  let dailyConfig = null;
+  let longConfig = null;
+  let preferences = { language: "zh-CN" };
+  let latestUpdate = null;
+  const defaultPrompts = {
+    "zh-CN": {
+      daily: "请根据我的表达习惯，把目标拆成清晰、短小、可执行的今日任务。如果我没有明确给出足够的高优先级任务，可以按我的默认偏好补充：[PRIORITY] 读书、[PRIORITY] 运动；我可以在设置里改掉这两个默认偏好。",
+      long: "请帮我维护长期任务，任务名称和备注保持简洁，优先尊重我明确给出的信息。",
+    },
+    "en-US": {
+      daily: "Turn my goals into clear, short, actionable tasks for today, while matching my working style. If I did not give enough priority tasks, you may use my default preferences: [PRIORITY] Reading and [PRIORITY] Exercise. I can change these defaults in Settings.",
+      long: "Help me maintain long-term tasks with concise titles and notes, and prioritize information I explicitly provide.",
+    },
+  };
+
+  function populateApiPresets() {
+    const select = $("#api-model-preset");
+    select.replaceChildren(new Option("自定义模型", "custom"));
+    PlannerUtils.API_MODEL_PRESET_GROUPS.forEach((groupConfig) => {
+      const group = document.createElement("optgroup");
+      group.label = groupConfig.label;
+      groupConfig.presets.forEach((preset) => group.append(new Option(preset.label, preset.id)));
+      select.append(group);
+    });
+  }
+  function sectionTitle(section) {
+    return ({
+      general: "常规与语言",
+      api: "新建 API 配置",
+      "daily-ai": "每日任务 AI",
+      "long-ai": "长期任务 AI",
+      soul: "灵魂按摩间",
+      updates: "检查更新",
+      help: "使用教程",
+    })[section] || "常规与语言";
+  }
+  function selectSection(section = "general") {
+    const target = $(".settings-section[data-section=\"" + section + "\"]") ? section : "general";
+    $$(".settings-nav-item").forEach((button) => button.classList.toggle("active", button.dataset.settingsSection === target));
+    $$(".settings-section").forEach((panel) => panel.classList.toggle("active", panel.dataset.section === target));
+    status.textContent = "";
+    $("#planner-settings-title").textContent = sectionTitle(target);
+  }
+  function selectMatchingApiPreset() {
+    const preset = PlannerUtils.matchApiModelPreset(
+      $("#api-model").value.trim(),
+      $("#api-base-url").value.trim(),
+    );
+    $("#api-model-preset").value = preset?.id || "custom";
+  }
+  function renderCredentialState(showKeyInput = false) {
+    const hasSavedProfile = Boolean($("#api-profile-select").value);
+    $("#api-saved-credential").hidden = !hasSavedProfile || showKeyInput;
+    $("#api-key-entry").hidden = hasSavedProfile && !showKeyInput;
+    if (!showKeyInput) $("#api-key").value = "";
+  }
+  function populateProfileSelect(select, activeId = "", firstLabel = "选择已保存 API") {
+    select.replaceChildren(new Option(firstLabel, ""));
+    apiProfiles.forEach((profile) =>
+      select.append(new Option(profile.label, profile.id)),
+    );
+    select.value = activeId || "";
+  }
+  function populateSavedProfiles() {
+    const merged = new Map();
+    [...(dailyConfig?.apiProfiles || []), ...(longConfig?.apiProfiles || [])].forEach((profile) => merged.set(profile.id, profile));
+    apiProfiles = [...merged.values()];
+    populateProfileSelect($("#api-profile-select"), dailyConfig?.activeApiProfileId || "", "新建 API 配置");
+    populateProfileSelect($("#daily-ai-profile-select"), dailyConfig?.activeApiProfileId || "");
+    populateProfileSelect($("#long-ai-profile-select-main"), longConfig?.activeApiProfileId || "");
+    $("#api-profile-delete").disabled = !$("#api-profile-select").value;
+  }
+  function profileById(id) {
+    return apiProfiles.find((item) => item.id === id);
+  }
+  function startNewApiProfile() {
+    $("#api-profile-select").value = "";
+    $("#api-profile-name").value = "";
+    $("#api-model-preset").value = "custom";
+    $("#api-base-url").value = "";
+    $("#api-model").value = "";
+    $("#api-key").value = "";
+    $("#api-profile-delete").disabled = true;
+    renderCredentialState(true);
+    setStatus("正在新建 API 配置，请填写名称和 API Key。", "");
+    $("#api-profile-name").focus();
+  }
+  function applySavedProfile() {
+    const profile = profileById($("#api-profile-select").value);
+    if (!profile) {
+      $("#api-profile-name").value = "";
+      $("#api-model-preset").value = "custom";
+      $("#api-base-url").value = "";
+      $("#api-model").value = "";
+      renderCredentialState(true);
+      $("#api-profile-delete").disabled = true;
+      return;
+    }
+    $("#api-profile-name").value = profile.label;
+    $("#api-base-url").value = profile.baseUrl;
+    $("#api-model").value = profile.model;
+    selectMatchingApiPreset();
+    renderCredentialState(false);
+    $("#api-profile-delete").disabled = false;
+    setStatus(`已选择"${profile.label}"，可直接保存并使用。`, "success");
+  }
+  function detachSavedProfileIfChanged() {
+    if (!$("#api-profile-select").value) return;
+    const profile = profileById($("#api-profile-select").value);
+    if (
+      profile &&
+      (profile.baseUrl !== $("#api-base-url").value.trim().replace(/\/+$/, "") ||
+        profile.model !== $("#api-model").value.trim())
+    ) {
+      $("#api-profile-select").value = "";
+      $("#api-profile-name").value = "";
+      renderCredentialState(true);
+      setStatus("模型信息已修改，请输入 API Key 保存为新配置。", "");
+    }
+  }
+  function applyApiPreset() {
+    const preset = PlannerUtils.getApiModelPreset(
+      $("#api-model-preset").value,
+    );
+    if (!preset) {
+      $("#api-model").focus();
+      return;
+    }
+    $("#api-base-url").value = preset.baseUrl;
+    $("#api-model").value = preset.model || "";
+    detachSavedProfileIfChanged();
+    setStatus(
+      preset.model
+        ? `已选择 ${preset.provider} · ${preset.label}`
+        : `已选择 ${preset.provider} · 已填入最新 API Base URL`,
+      "success",
+    );
+  }
+
+  function setStatus(message = "", kind = "") {
+    status.textContent = message;
+    status.className = `settings-status${kind ? ` ${kind}` : ""}`;
+  }
+  function renderUpdateResult(update) {
+    latestUpdate = update || null;
+    const result = $("#app-update-result");
+    const installButton = $("#app-update-install");
+    if (!update) {
+      result.textContent = "点击“检查更新”获取 GitHub Release 上的最新版本。";
+      installButton.hidden = true;
+      return;
+    }
+    if (update.available) {
+      result.textContent = `发现新版本 ${update.latestVersion}：${update.assetName || "安装包"}。点击“立即更新”会下载安装包并打开安装程序。`;
+      installButton.hidden = false;
+      return;
+    }
+    result.textContent = update.message || "当前已是最新版本。";
+    installButton.hidden = true;
+  }
+  async function refreshCurrentVersion() {
+    try {
+      $("#app-update-current-version").textContent = await PlannerBridge.getCurrentVersion();
+    } catch {
+      $("#app-update-current-version").textContent = "无法读取";
+    }
+  }
+  function renderSummary(config) {
+    $("#planner-config").textContent = `${config.api.model || "未配置"} · API 运行`;
+  }
+  async function refreshSummary() {
+    const config = await PlannerBridge.getPlannerConfig();
+    renderSummary(config);
+    return config;
+  }
+  async function refreshAll() {
+    preferences = await PlannerBridge.getAppPreferences();
+    dailyConfig = await PlannerBridge.getPlannerConfig();
+    longConfig = await PlannerBridge.getLongTaskAiConfig();
+    await refreshCurrentVersion();
+    renderSummary(dailyConfig);
+    populateSavedProfiles();
+    $("#app-language-select").value = preferences.language || "zh-CN";
+    $("#planner-system-prompt").value = dailyConfig.systemPrompt || "";
+    $("#long-system-prompt-main").value = longConfig.systemPrompt || "";
+    if (dailyConfig.activeApiProfileId) {
+      $("#api-profile-select").value = dailyConfig.activeApiProfileId;
+      applySavedProfile();
+    } else {
+      $("#api-base-url").value = dailyConfig.api.baseUrl;
+      $("#api-model").value = dailyConfig.api.model;
+      selectMatchingApiPreset();
+      renderCredentialState(true);
+    }
+    return dailyConfig;
+  }
+  async function open(section = "general") {
+    modal.hidden = false;
+    setStatus("正在读取配置…");
+    try {
+      await refreshAll();
+      setStatus("");
+      selectSection(section);
+      $(".settings-nav-item.active")?.focus();
+    } catch (error) {
+      setStatus(error.message, "error");
+    }
+  }
+  function close() {
+    modal.hidden = true;
+    requestAnimationFrame(() => {
+      const plannerInput = $("#planner-chat").hidden ? null : $("#planner-input");
+      (plannerInput || $("#app-settings-open")).focus();
+    });
+  }
+  function configForSelectedProfile(profileId, fallbackConfig) {
+    const profile = profileById(profileId) || profileById(fallbackConfig?.activeApiProfileId);
+    return {
+      profileId: profile?.id || "",
+      label: profile?.label || fallbackConfig?.api?.model || "",
+      baseUrl: profile?.baseUrl || fallbackConfig?.api?.baseUrl || "",
+      model: profile?.model || fallbackConfig?.api?.model || "",
+      apiKey: "",
+      forceNewProfile: false,
+    };
+  }
+  async function saveApiConfig() {
+    const button = $("#planner-settings-save");
+    button.disabled = true;
+    setStatus("正在保存…");
+    try {
+      const config = await PlannerBridge.savePlannerConfig({
+        mode: "api",
+        api: {
+          profileId: $("#api-profile-select").value,
+          label: $("#api-profile-name").value,
+          baseUrl: $("#api-base-url").value,
+          model: $("#api-model").value,
+          apiKey: $("#api-key").value,
+          forceNewProfile: !$("#api-profile-select").value,
+        },
+        systemPrompt: dailyConfig?.systemPrompt || "",
+      });
+      dailyConfig = config;
+      longConfig = await PlannerBridge.getLongTaskAiConfig();
+      renderSummary(config);
+      populateSavedProfiles();
+      setStatus("API 配置已保存。", "success");
+    } catch (error) {
+      setStatus(error.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  }
+  async function saveDailyAiConfig() {
+    $("#daily-ai-save").disabled = true;
+    setStatus("正在保存每日任务 AI 设置…");
+    try {
+      dailyConfig = await PlannerBridge.savePlannerConfig({
+        mode: "api",
+        api: configForSelectedProfile($("#daily-ai-profile-select").value, dailyConfig),
+        systemPrompt: $("#planner-system-prompt").value,
+      });
+      renderSummary(dailyConfig);
+      populateSavedProfiles();
+      setStatus("每日任务 AI 设置已保存。", "success");
+    } catch (error) {
+      setStatus(error.message, "error");
+    } finally {
+      $("#daily-ai-save").disabled = false;
+    }
+  }
+  async function saveLongAiConfig() {
+    $("#long-ai-save-main").disabled = true;
+    setStatus("正在保存长期任务 AI 设置…");
+    try {
+      longConfig = await PlannerBridge.saveLongTaskAiConfig({
+        mode: "api",
+        api: configForSelectedProfile($("#long-ai-profile-select-main").value, longConfig),
+        systemPrompt: $("#long-system-prompt-main").value,
+      });
+      populateSavedProfiles();
+      setStatus("长期任务 AI 设置已保存。", "success");
+    } catch (error) {
+      setStatus(error.message, "error");
+    } finally {
+      $("#long-ai-save-main").disabled = false;
+    }
+  }
+  function showAppAlert(title, message) {
+    $("#app-alert-title").textContent = title;
+    $("#app-alert-message").textContent = message;
+    $("#app-alert-modal").hidden = false;
+    $("#app-alert-ok").focus();
+  }
+  async function testApi() {
+    $("#api-test").disabled = true;
+    setStatus("正在测试 API…");
+    try {
+      const result = await PlannerBridge.testApiConfig({
+        profileId: $("#api-profile-select").value,
+        baseUrl: $("#api-base-url").value,
+        model: $("#api-model").value,
+        apiKey: $("#api-key").value,
+      });
+      setStatus(result.message, "success");
+      showAppAlert("验证成功", result.message);
+    } catch (error) {
+      setStatus(error.message, "error");
+      showAppAlert("验证失败", error.message);
+    } finally {
+      $("#api-test").disabled = false;
+    }
+  }
+  async function checkForUpdates() {
+    $("#app-update-check").disabled = true;
+    $("#app-update-install").hidden = true;
+    $("#app-update-result").textContent = "正在检查 GitHub Release…";
+    setStatus("正在检查更新…");
+    try {
+      const update = await PlannerBridge.checkForUpdates();
+      renderUpdateResult(update);
+      setStatus(update.available ? `发现新版本 ${update.latestVersion}。` : "当前已是最新版本。", update.available ? "success" : "");
+    } catch (error) {
+      latestUpdate = null;
+      $("#app-update-result").textContent = error.message || String(error);
+      setStatus(error.message || String(error), "error");
+    } finally {
+      $("#app-update-check").disabled = false;
+    }
+  }
+  async function installUpdate() {
+    if (!latestUpdate?.available) return;
+    $("#app-update-install").disabled = true;
+    $("#app-update-result").textContent = "正在下载更新安装包，请稍候…";
+    setStatus("正在下载并打开更新安装包…");
+    try {
+      const result = await PlannerBridge.installUpdate();
+      renderUpdateResult(result);
+      $("#app-update-result").textContent = result.opened
+        ? "安装包已打开，请按系统提示完成更新。"
+        : "当前已是最新版本。";
+      setStatus("安装包已打开。", "success");
+    } catch (error) {
+      $("#app-update-result").textContent = error.message || String(error);
+      setStatus(error.message || String(error), "error");
+    } finally {
+      $("#app-update-install").disabled = false;
+    }
+  }
+  async function deleteSelectedProfile() {
+    const select = $("#api-profile-select");
+    const profileId = select.value;
+    const profile = profileById(profileId);
+    if (!profile) return;
+    if (!confirm(`删除已保存的 API 配置"${profile.label}"？`)) return;
+    $("#api-profile-delete").disabled = true;
+    setStatus("正在删除 API 配置…");
+    try {
+      const config = await PlannerBridge.deletePlannerApiProfile(profileId);
+      dailyConfig = config;
+      longConfig = await PlannerBridge.getLongTaskAiConfig();
+      populateSavedProfiles();
+      if (dailyConfig.activeApiProfileId) applySavedProfile();
+      else {
+        $("#api-profile-name").value = "";
+        $("#api-base-url").value = config.api.baseUrl;
+        $("#api-model").value = config.api.model;
+        selectMatchingApiPreset();
+        renderCredentialState(true);
+      }
+      renderSummary(dailyConfig);
+      setStatus("API 配置已删除。", "success");
+    } catch (error) {
+      setStatus(error.message, "error");
+    } finally {
+      $("#api-profile-delete").disabled = !select.value;
+    }
+  }
+
+  $("#app-settings-open").addEventListener("click", () => open("general"));
+  $("#planner-settings-open").addEventListener("click", () => open("daily-ai"));
+  $("#planner-settings-close").addEventListener("click", close);
+  $("#planner-settings-cancel")?.addEventListener("click", close);
+  $("#planner-settings-save").addEventListener("click", saveApiConfig);
+  $("#daily-ai-save").addEventListener("click", saveDailyAiConfig);
+  $("#long-ai-save-main").addEventListener("click", saveLongAiConfig);
+  $("#api-test").addEventListener("click", testApi);
+  $("#app-update-check").addEventListener("click", checkForUpdates);
+  $("#app-update-install").addEventListener("click", installUpdate);
+  $("#api-profile-select").addEventListener("change", applySavedProfile);
+  $("#api-profile-new").addEventListener("click", () => startNewApiProfile());
+  $("#api-profile-delete").addEventListener("click", deleteSelectedProfile);
+  $("#api-key-change").addEventListener("click", () => {
+    renderCredentialState(true);
+    $("#api-key").focus();
+  });
+  $("#free-api-tutorial").addEventListener("click", () => PlannerBridge.openFreeApiTutorial());
+  $("#api-model-preset").addEventListener("change", applyApiPreset);
+  $("#api-base-url").addEventListener("input", () => {
+    selectMatchingApiPreset();
+    detachSavedProfileIfChanged();
+  });
+  $("#api-model").addEventListener("input", () => {
+    selectMatchingApiPreset();
+    detachSavedProfileIfChanged();
+  });
+  $("#app-language-select").addEventListener("change", async () => {
+    try {
+      const previousLanguage = preferences.language || "zh-CN";
+      const previousDefaults = defaultPrompts[previousLanguage] || defaultPrompts["zh-CN"];
+      preferences = await PlannerBridge.saveAppPreferences({ language: $("#app-language-select").value });
+      window.DeepStudyI18n?.setLanguage(preferences.language);
+      const nextDefaults = defaultPrompts[preferences.language] || defaultPrompts["zh-CN"];
+      if (!$("#planner-system-prompt").value.trim() || $("#planner-system-prompt").value.trim() === previousDefaults.daily) {
+        $("#planner-system-prompt").value = nextDefaults.daily;
+      }
+      if (!$("#long-system-prompt-main").value.trim() || $("#long-system-prompt-main").value.trim() === previousDefaults.long) {
+        $("#long-system-prompt-main").value = nextDefaults.long;
+      }
+      setStatus("语言设置已保存。", "success");
+    } catch (error) {
+      setStatus(error.message, "error");
+    }
+  });
+  $("#settings-open-tutorial").addEventListener("click", () => {
+    close();
+    window.DeepStudyTutorial?.start();
+  });
+  $("#app-alert-ok").addEventListener("click", () => $("#app-alert-modal").hidden = true);
+  $("#app-alert-modal").addEventListener("click", (event) => {
+    if (event.target.id === "app-alert-modal") $("#app-alert-modal").hidden = true;
+  });
+  $$(".settings-nav-item").forEach((button) => button.addEventListener("click", () => selectSection(button.dataset.settingsSection)));
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !modal.hidden) close();
+  });
+  populateApiPresets();
+  window.electronAPI?.onOpenAppSettings((section) => open(section));
+  window.electronAPI?.onAppPreferencesChanged((next) => {
+    preferences = next || preferences;
+    window.DeepStudyI18n?.setLanguage(preferences.language);
+  });
+  refreshAll().catch((error) => {
+    $("#planner-config").textContent = error.message;
+    $("#planner-config").classList.add("bridge-warning");
+    $("#planner-send").disabled = true;
+    $("#planner-settings-save").disabled = true;
+  });
+  return { open, close, refreshSummary };
+}

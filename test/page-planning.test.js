@@ -1,0 +1,233 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { FakeEvent } = require("./helpers/fake-dom");
+const { openIndexPage } = require("./helpers/pages");
+
+const TODAY = "2026-09-20";
+const PLAN = "mytimer.dailyPlan.v1";
+const NOTES = "mytimer.dailyReflection.v1";
+const DAILY_TYPE = "application/x-deepstudy-daily-task";
+const LONG_TYPE = "application/x-deepstudy-long-task";
+
+const task = (id, order, extra = {}) => ({ id, text: id, priority: false, done: false, createdAt: order + 1, order, ...extra });
+const completedBlock = (...texts) => ["【今日已完成任务（自动同步）】", ...texts.map((text) => `- ${text}`), "【自动同步结束】"].join("\n");
+const withPlan = (...tasks) => ({ storage: { [PLAN]: { date: TODAY, tasks } } });
+async function openPlan(options) {
+  const page = await openIndexPage(options);
+  await page.advance(20);
+  page.tasks = () => page.stored(PLAN).tasks;
+  page.items = () => page.$$("#plan-list .plan-item label").map((label) => label.textContent);
+  page.add = async (text) => { page.$("#plan-input").value = text; await page.submit("#plan-add-form"); await page.advance(0); };
+  return page;
+}
+function dragEvent(type, data, extra = {}) {
+  return new FakeEvent(type, {
+    bubbles: true, cancelable: true, clientY: 0,
+    dataTransfer: { types: Object.keys(data), getData: (key) => data[key] || "", setData: (key, value) => { data[key] = value; } }, ...extra,
+  });
+}
+
+test("daily tasks are added, prioritised, completed, removed and synced to the main process", async () => {
+  const page = await openPlan();
+  assert.equal(page.$("#plan-empty").hidden, false);
+  await page.add("- [PRIORITY]  读   书");
+  await page.add("2. 运动");
+  await page.add("运动");
+  assert.equal(page.$("#plan-input").value, "运动");
+  assert.deepEqual(page.items(), ["⭐读 书", "运动"]);
+  assert.deepEqual(page.tasks().map(({ text, priority, done, order }) => [text, priority, done, order]), [["读 书", true, false, 0], ["运动", false, false, 1]]);
+  assert.equal(page.callsTo("syncDailyPlan").at(-1)[0].tasks.length, 2);
+
+  const item = page.$$("#plan-list .plan-item")[1];
+  item.dispatchEvent(new FakeEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 900, clientY: 10 }));
+  assert.equal(page.$(".task-context-menu").style.left, "830px");
+  assert.equal(page.text(".task-context-menu button"), "加入优先任务");
+  await page.click(".task-context-menu button");
+  await page.advance(0);
+  assert.equal(page.tasks()[1].priority, true);
+  assert.equal(page.$(".task-context-menu").hidden, true);
+
+  page.$$("#plan-list input")[0].click();
+  await page.advance(0);
+  assert.deepEqual([page.tasks()[0].done, page.tasks()[0].completedAt], [true, page.clock.now()]);
+  assert.equal(page.stored(NOTES)[0].content, completedBlock("读 书"));
+  await page.click("#clear-completed");
+  await page.advance(0);
+  assert.deepEqual(page.items(), ["⭐运动"]);
+  await page.click(".task-remove");
+  await page.advance(0);
+  assert.deepEqual(page.tasks(), []);
+  assert.equal(page.$("#reset-plan").disabled, true);
+});
+
+test("resetting the plan asks first and can be cancelled from the keyboard", async () => {
+  const page = await openPlan(withPlan(task("甲", 0), task("乙", 1)));
+  await page.click("#reset-plan");
+  assert.equal(page.$("#reset-confirm-modal").hidden, false);
+  await page.key(page.document, { key: "Escape" });
+  assert.equal(page.$("#reset-confirm-modal").hidden, true);
+  assert.deepEqual(page.items(), ["甲", "乙"]);
+  await page.click("#reset-plan");
+  await page.click("#reset-confirm-ok");
+  await page.advance(20);
+  assert.deepEqual(page.tasks(), []);
+  assert.equal(page.document.activeElement.id, "plan-input");
+});
+
+test("a plan from another day starts empty and one without order keeps its order", async () => {
+  const old = await openPlan({ storage: { [PLAN]: { date: "2026-09-19", tasks: [task("旧", 0)] } } });
+  assert.deepEqual(old.stored(PLAN), { date: TODAY, tasks: [] });
+  const page = await openPlan(withPlan({ id: "x", text: "甲", done: false }, { id: "y", text: "乙", done: true }));
+  assert.deepEqual(page.items(), ["甲", "乙"]);
+  assert.deepEqual(page.tasks().map(({ order }) => order), [0, 1]);
+});
+
+test("dragging reorders daily tasks and accepts long tasks once", async () => {
+  const page = await openPlan(withPlan(task("甲", 0), task("乙", 1), task("丙", 2)));
+  const wrap = page.$(".plan-list-wrap");
+  wrap.dispatchEvent(dragEvent("dragover", { [DAILY_TYPE]: "丙" }, { clientY: -5 }));
+  assert.equal(wrap.classList.contains("drag-over"), true);
+  assert.equal(page.$("#plan-list").children[0].className, "plan-item-placeholder");
+  wrap.dispatchEvent(dragEvent("drop", { [DAILY_TYPE]: "丙" }));
+  await page.settle();
+  await page.advance(0);
+  assert.deepEqual(page.items(), ["丙", "甲", "乙"]);
+
+  const payload = { [LONG_TYPE]: JSON.stringify({ id: "lt-1", title: "论文" }) };
+  wrap.dispatchEvent(dragEvent("drop", payload));
+  await page.settle();
+  wrap.dispatchEvent(dragEvent("drop", payload));
+  await page.settle();
+  await page.advance(0);
+  assert.deepEqual(page.items(), ["丙", "甲", "乙", "论文"]);
+  assert.deepEqual(page.callsTo("moveLongTaskToDailyPlan"), [[{ id: "lt-1" }]]);
+});
+
+test("the long-task window can add to the plan and completed long tasks reach the reflection", async () => {
+  const page = await openPlan(withPlan(task("甲", 0)));
+  await page.emit("onDailyPlanAdd", { title: "论文", priority: true });
+  await page.emit("onDailyPlanAdd", { title: "论文" });
+  await page.advance(0);
+  assert.deepEqual(page.items(), ["甲", "⭐论文"]);
+
+  await page.emit("onLongTaskCompleted", { id: "lt-9", title: "毕业设计", completedAt: page.clock.now() });
+  assert.equal(page.stored(NOTES)[0].content, completedBlock("毕业设计"));
+  await page.advance(5);
+  page.$$("#plan-list input")[0].click();
+  await page.settle();
+  assert.equal(page.stored(NOTES)[0].content, completedBlock("毕业设计", "甲"));
+  await page.emit("onLongTaskCompletionUndone", { id: "lt-9", title: "毕业设计" });
+  assert.equal(page.stored(NOTES)[0].content, completedBlock("甲"));
+});
+
+test("the AI planner turns its reply into tasks and keeps the conversation for the day", async () => {
+  const requests = [];
+  const page = await openPlan({
+    replies: { chatWithPlanner: (payload) => { requests.push(payload); return { content: "<think>想一想</think>好的\nPLAN_ITEMS:\n- [PRIORITY] 写论文提纲\n- 整理书桌" }; } },
+  });
+  await page.click("#chat-toggle");
+  assert.equal(page.$("#planner-chat").hidden, false);
+  page.$("#planner-input").value = " 帮我安排今天 ";
+  await page.submit("#planner-form");
+  await page.advance(0);
+  assert.deepEqual([requests[0].message, requests[0].date, requests[0].history.length], ["帮我安排今天", TODAY, 0]);
+  assert.deepEqual(page.items(), ["⭐写论文提纲", "整理书桌"]);
+  const chat = page.stored("mytimer.plannerChat.v1");
+  assert.deepEqual(chat.messages.map(({ role }) => role), ["user", "assistant", "system"]);
+  assert.doesNotMatch(chat.messages[1].content, /想一想/);
+  assert.equal(chat.messages[2].content, "已添加 2 项到今日计划。");
+  assert.equal(chat.priorityFillApplied, true);
+  await page.click("#chat-new");
+  assert.deepEqual(page.stored("mytimer.plannerChat.v1").messages, []);
+});
+
+test("a failed planner request is shown in the conversation and can be retried", async () => {
+  const page = await openPlan({ replies: { chatWithPlanner: () => { throw new Error("超时"); } } });
+  page.$("#planner-input").value = "读书";
+  await page.submit("#planner-form");
+  assert.equal(page.$$("#planner-messages .chat-message").at(-1).textContent, "AI 模型暂不可用：超时");
+  assert.equal(page.$("#planner-send").disabled, false);
+  assert.deepEqual(page.items(), []);
+});
+
+test("distractions are escaped, grouped by quadrant and can be deleted", async () => {
+  const stamp = new Date(2026, 8, 20, 9).getTime();
+  const page = await openPlan({ storage: { "mytimer.distractionList.v1": [
+    { id: "d1", text: "<b>手机</b>", quadrant: "controllable-interesting", durationMs: 120000, timestamp: stamp },
+    { id: "d0", text: "昨天", quadrant: "controllable-interesting", durationMs: 0, timestamp: stamp - 86400000 },
+  ] } });
+  const counts = () => page.$$(".quadrant-count").map((node) => node.textContent);
+  assert.deepEqual(counts(), ["1", "0", "0", "0"]);
+  assert.equal(page.$$("#distraction-grid b").length, 0);
+  assert.equal(page.text(".quadrant-list span"), "<b>手机</b> · 2 分钟");
+  page.$("#distraction-input").value = "噪音";
+  await page.choose("#distraction-control", "uncontrollable");
+  await page.choose("#distraction-interest", "boring");
+  await page.submit("#distraction-form");
+  assert.deepEqual(counts(), ["1", "0", "0", "1"]);
+  await page.click(".distraction-delete");
+  assert.deepEqual(page.stored("mytimer.distractionList.v1").map(({ text }) => text), ["昨天", "噪音"]);
+});
+
+test("the time audit clips entries to its range and totals them by category", async () => {
+  const at = (hour) => new Date(2026, 8, 20, hour).getTime();
+  const entry = (category, start, minutes) => ({ category, start, end: start + minutes * 60000, durationMs: minutes * 60000 });
+  const page = await openPlan({ storage: { "mytimer.timeAudit.v1": [entry("core", at(-1), 120), entry("rest", at(8), 30), entry("distraction", at(-48), 90)] } });
+  const [today, week] = page.$$(".audit-block");
+  const totals = (block) => block.querySelectorAll(".legend-item strong").map((node) => node.textContent);
+  assert.deepEqual(totals(today), ["1 小时 0 分", "0 分钟", "30 分钟", "0 分钟", "22 小时 30 分"]);
+  assert.deepEqual(totals(week).slice(0, 4), ["2 小时 0 分", "0 分钟", "30 分钟", "1 小时 30 分"]);
+  assert.equal(today.querySelectorAll(".audit-segment").length - 4, 2);
+  await page.advance(600000);
+  assert.equal(page.text("#audit-refresh-status"), "每 10 分钟刷新 · 10:10");
+});
+
+test("reflections are saved, edited, selected, exported and deleted", async () => {
+  const older = { id: "r1", date: "2026-09-18", content: "旧的 <i>", kind: "manual", updatedAt: 1 };
+  const page = await openPlan({ storage: { [NOTES]: [older] } });
+  await page.type("#reflection-input", "  今天很好  ");
+  assert.equal(page.text("#reflection-count"), "8 / 300–500");
+  await page.click("#reflection-save");
+  assert.deepEqual(page.stored(NOTES).map(({ date, content }) => [date, content]), [["2026-09-18", "旧的 <i>"], [TODAY, "今天很好"]]);
+  assert.deepEqual(page.$$(".reflection-day-header").map((node) => node.textContent.trim()), [`${TODAY} · 1 条`, "2026-09-18 · 1 条"]);
+
+  page.$$('[data-action="edit"]')[1].click();
+  assert.equal(page.text("#reflection-save"), "更新");
+  await page.type("#reflection-input", "改过");
+  await page.click("#reflection-save");
+  assert.equal(page.stored(NOTES)[0].content, "改过");
+
+  await page.click("#reflection-delete-selected");
+  assert.deepEqual(page.callsTo("alert"), [["请先选择要删除的记录。"]]);
+  await page.click("#reflection-export");
+  assert.deepEqual(page.callsTo("saveFile")[0][0], {
+    content: `专注力每日反思（全部历史记录）\r\n\r\n【2026-09-18】\r\n改过\r\n\r\n【${TODAY}】\r\n今天很好\r\n`, defaultName: `专注力反思_${TODAY}.txt`,
+  });
+  page.$('[data-select-id="r1"]').click();
+  await page.click("#reflection-export-selected");
+  assert.equal(page.callsTo("saveFile")[1][0].content, "专注力历史记录（已选）\r\n\r\n【2026-09-18】\r\n改过\r\n");
+  page.$$('[data-action="delete"]')[0].click();
+  assert.deepEqual(page.callsTo("confirm"), [[`删除 ${TODAY} 的这条记录？`]]);
+  assert.deepEqual(page.stored(NOTES).map(({ id }) => id), ["r1"]);
+});
+
+test("reflections written by older versions are migrated at startup", async () => {
+  const page = await openPlan({ storage: { [NOTES]: [
+    { id: "a", date: "2026-08-01", content: "想法\n【今日已完成任务（自动同步）】\n- 读书\n- 运动\n【自动同步结束】", updatedAt: 10 },
+  ] } });
+  const notes = page.stored(NOTES);
+  assert.deepEqual(notes.map(({ kind, content }) => [kind, content]).sort(), [["completed-task-summary", "已完成：读书\n已完成：运动"], ["manual", "想法"]]);
+});
+
+test("data pulled by sync is shown without losing an unsaved reflection", async () => {
+  const page = await openPlan(withPlan(task("甲", 0)));
+  await page.type("#reflection-input", "草稿");
+  page.store(PLAN, { date: TODAY, tasks: [task("远端", 0)] });
+  page.store(NOTES, [{ id: "r", date: TODAY, content: "远端反思", kind: "manual", updatedAt: 5 }]);
+  page.store("deepstudy.soulQuotes.v1", [{ id: "q", text: "远端句子" }]);
+  await page.send("deepstudy:sync-data-changed");
+  assert.deepEqual(page.items(), ["远端"]);
+  assert.equal(page.$("#reflection-input").value, "草稿");
+  assert.equal(page.text(".reflection-entry p"), "远端反思");
+  assert.equal(page.text(".soul-item-text"), "远端句子");
+});

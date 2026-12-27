@@ -2,15 +2,20 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { rendererModule } = require("./helpers/source");
 
 const renderer = path.resolve(__dirname, "..", "renderer");
 const html = fs.readFileSync(path.join(renderer, "index.html"), "utf8");
 const script = fs.readFileSync(path.join(renderer, "sync-enrollment-ui.js"), "utf8");
 const css = fs.readFileSync(path.join(renderer, "styles.css"), "utf8");
 const appScript = fs.readFileSync(path.join(renderer, "app.js"), "utf8");
+const timerLeaseScript = rendererModule("features", "focus", "timer-lease.js");
+const timerRecoveryScript = rendererModule("features", "focus", "timer-recovery.js");
+const timerScripts = [rendererModule("features", "focus", "focus-mode.js"), rendererModule("features", "rest", "rest-mode.js")];
+const appSettingsScript = rendererModule("features", "settings", "app-settings.js");
 const timerScript = fs.readFileSync(path.join(renderer, "timer-sync-runtime.js"), "utf8");
 const tutorialScript = fs.readFileSync(path.join(renderer, "tutorial.js"), "utf8");
-const allRendererScripts = fs.readdirSync(renderer)
+const allRendererScripts = fs.readdirSync(renderer, { recursive: true })
   .filter((name) => name.endsWith(".js"))
   .map((name) => fs.readFileSync(path.join(renderer, name), "utf8"))
   .join("\n");
@@ -97,9 +102,9 @@ test("tutorial explains account sync safety, first import, conflicts, and backup
 test("successful timer takeover hydrates and continues the matching local timer engine", () => {
   assert.match(script, /deepstudy:timer-takeover/);
   assert.match(script, /reconcileSameDeviceTimer/);
-  assert.match(appScript, /function adoptRemoteTimer\(remote\)/);
-  assert.match(appScript, /FocusMode\.adoptRemoteTimer\(timer\)/);
-  assert.match(appScript, /RestMode\.adoptRemoteTimer\(timer\)/);
+  for (const mode of timerScripts) assert.match(mode, /function adoptRemoteTimer\(remote\)/);
+  assert.match(timerRecoveryScript, /FocusMode\.adoptRemoteTimer\(timer\)/);
+  assert.match(timerRecoveryScript, /RestMode\.adoptRemoteTimer\(timer\)/);
 });
 
 test("recovery-code success requires explicit saved acknowledgement before the dialog closes", () => {
@@ -129,28 +134,32 @@ test("desktop settings include a clear update-check panel", () => {
   assert.match(html, /id="app-update-current-version"/);
   assert.match(html, /id="app-update-check"/);
   assert.match(html, /id="app-update-install"/);
-  assert.match(appScript, /function renderUpdateResult/);
-  assert.match(appScript, /PlannerBridge\.checkForUpdates/);
-  assert.match(appScript, /PlannerBridge\.installUpdate/);
+  assert.match(appSettingsScript, /function renderUpdateResult/);
+  assert.match(appSettingsScript, /PlannerBridge\.checkForUpdates/);
+  assert.match(appSettingsScript, /PlannerBridge\.installUpdate/);
   assert.match(css, /\.update-panel/);
   assert.match(tutorialScript, /检查更新/);
 });
 
 test("focus and rest timers publish claim, throttled updates, and release without implicit takeover", () => {
   assert.ok(html.indexOf('src="timer-sync-runtime.js"') < html.indexOf('src="app.js"'));
-  assert.match(appScript, /deepstudy:timer-publish/);
-  assert.match(appScript, /await claimActiveTimer/);
-  assert.match(appScript, /publishTimer\("release"\)/);
-  assert.match(appScript, /createSingleFlightGate/);
+  assert.match(timerLeaseScript, /deepstudy:timer-publish/);
+  for (const mode of timerScripts) {
+    assert.match(mode, /await claimActiveTimer/);
+    assert.match(mode, /publishTimer\("release"\)/);
+    assert.match(mode, /createSingleFlightGate/);
+    assert.match(mode, /正在启动/);
+    assert.match(mode, /refreshFromClock/);
+  }
   assert.match(script, /createTimerLeaseManager/);
   assert.match(timerScript, /takeover: false/);
   assert.match(timerScript, /syncReleaseTimer/);
   assert.match(timerScript, /action === "heartbeat"/);
   assert.match(html, /id="timer-sync-status"/);
-  assert.match(appScript, /正在启动/);
-  assert.match(appScript, /deepstudy:timer-offline/);
-  assert.match(appScript, /visibilitychange/);
-  assert.match(appScript, /refreshFromClock/);
+  assert.match(timerLeaseScript, /正在启动/);
+  assert.match(timerLeaseScript, /deepstudy:timer-offline/);
+  assert.match(timerRecoveryScript, /visibilitychange/);
+  assert.match(timerRecoveryScript, /refreshFromClock/);
   assert.match(script, /deepstudy:timer-blocked/);
 });
 
@@ -160,7 +169,7 @@ test("losing a timer lease pauses the old device before showing explicit takeove
   const blocked = script.slice(blockedStart, blockedEnd);
   assert.match(blocked, /deepstudy:before-sync-apply/);
   assert.match(blocked, /另一台设备正在计时/);
-  assert.match(appScript, /deepstudy:before-sync-apply[\s\S]*FocusMode\.pauseForSync\(\)[\s\S]*RestMode\.pauseForSync\(\)/);
+  assert.match(timerRecoveryScript, /deepstudy:before-sync-apply[\s\S]*FocusMode\.pauseForSync\(\)[\s\S]*RestMode\.pauseForSync\(\)/);
 });
 
 test("account transition pauses the engine and releases the old timer lease before changing auth", () => {

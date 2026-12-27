@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { mainModule } = require("./helpers/source");
 
 const root = path.resolve(__dirname, "..");
 const main = fs.readFileSync(path.join(root, "main.js"), "utf8");
@@ -44,8 +45,9 @@ const channels = [
 ];
 
 test("desktop sync exposes only named enrollment and synchronization IPC channels", () => {
+  const syncIpc = mainModule("ipc", "sync.js");
   for (const channel of channels) {
-    assert.match(main, new RegExp(`handleSyncIpc\\(\\s*["']${channel}["']`), `main handler ${channel}`);
+    assert.match(syncIpc, new RegExp(`handleSyncIpc\\(\\s*["']${channel}["']`), `main handler ${channel}`);
     assert.match(preload, new RegExp(`ipcRenderer\\.invoke\\(\\s*["']${channel}["']`), `preload invocation ${channel}`);
   }
   assert.doesNotMatch(preload, /get(?:Bearer|Auth)?Token|credentialStore|sync:request|gateway:fetch/i);
@@ -54,12 +56,13 @@ test("desktop sync exposes only named enrollment and synchronization IPC channel
 
 test("desktop Turnstile browser verification uses a loopback callback and external browser only", () => {
   const callbackServer = fs.readFileSync(path.join(root, "renderer", "turnstile-callback-server.js"), "utf8");
-  assert.match(main, /require\("\.\/renderer\/turnstile-callback-server"\)/);
+  const turnstile = mainModule("platform", "turnstile.js");
+  assert.match(turnstile, /require\("\.\.\/\.\.\/\.\.\/renderer\/turnstile-callback-server"\)/);
   assert.match(callbackServer, /createServer\(/);
   assert.match(callbackServer, /listen\(0, "127\.0\.0\.1"/);
   assert.match(callbackServer, /\/v1\/turnstile\/desktop/);
-  assert.match(main, /openExternal: \(url\) => shell\.openExternal\(url\)/);
-  assert.match(main, /sync:turnstile-verify/);
+  assert.match(turnstile, /openExternal: \(url\) => shell\.openExternal\(url\)/);
+  assert.match(mainModule("ipc", "sync.js"), /sync:turnstile-verify/);
   assert.doesNotMatch(preload, /sync:request|gateway:fetch/i);
 });
 
@@ -77,11 +80,13 @@ test("Electron smoke tests can use an explicit isolated userData path", () => {
 });
 
 test("desktop updater exposes version check and install through narrow IPC channels", () => {
+  const appIpc = mainModule("ipc", "app.js");
   for (const channel of ["app:update-current-version", "app:update-check", "app:update-install"]) {
-    assert.match(main, new RegExp(`ipcMain\\.handle\\(\\s*["']${channel}["']`), `main handler ${channel}`);
+    assert.match(appIpc, new RegExp(`ipcMain\\.handle\\(\\s*["']${channel}["']`), `main handler ${channel}`);
     assert.match(preload, new RegExp(`ipcRenderer\\.invoke\\(\\s*["']${channel}["']`), `preload invocation ${channel}`);
   }
-  assert.match(main, /selectLatestUpdate/);
-  assert.match(main, /downloadUpdateAsset/);
+  const updates = mainModule("platform", "updates.js");
+  assert.match(updates, /selectLatestUpdate/);
+  assert.match(updates, /downloadUpdateAsset/);
   assert.doesNotMatch(preload, /github\.com\/repos|Authorization/i);
 });
