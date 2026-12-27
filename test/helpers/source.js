@@ -2,7 +2,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const root = path.resolve(__dirname, "..", "..");
-const read = (...segments) => fs.readFileSync(path.join(root, ...segments), "utf8");
+// A checkout on Windows may have CRLF line ends. The checks look for LF.
+const read = (...segments) => fs.readFileSync(path.join(root, ...segments), "utf8").replaceAll("\r\n", "\n");
 
 /** Source of one main-process module, e.g. mainModule("services", "ai-client.js"). */
 const mainModule = (...segments) => read("src", "main", ...segments);
