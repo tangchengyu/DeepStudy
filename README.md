@@ -4,6 +4,12 @@
 >
 > 本仓库为 Vue 3 + Spring Boot + Electron Shell 的现代化实现版本。
 
+## 🎬 3 分钟了解 DeepStudy
+
+https://github.com/user-attachments/assets/8989832b-90e4-4042-a2a9-7b6d7e634301
+
+手机端目前提供安卓测试版：[下载 1.2.55 测试版 `.apk`](https://github.com/tangchengyu/DeepStudy/releases/download/master-v1.2.55/DeepStudy-Android-1.2.55-debug.apk)
+
 ## 🚀 一键安装
 
 | 系统 | 下载 | 说明 |
