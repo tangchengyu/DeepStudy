@@ -19,14 +19,14 @@ function pngDimensions(filePath) {
 }
 
 test("master desktop package uses the next public master version", () => {
-  assert.equal(pkg.version, "1.2.60");
+  assert.equal(pkg.version, "1.2.61");
   assert.doesNotMatch(pkg.version, /local/i);
 });
 
 test("Android pilot package uses the same public version as the desktop app", () => {
   assert.equal(mobilePkg.version, pkg.version);
   assert.match(androidBuildGradle, new RegExp(`versionName "${pkg.version}"`));
-  assert.match(androidBuildGradle, /versionCode 1260/);
+  assert.match(androidBuildGradle, /versionCode 1261/);
 });
 
 test("Android WebView enables the storage and cookie capabilities required by Turnstile", () => {
