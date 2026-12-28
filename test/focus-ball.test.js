@@ -357,9 +357,20 @@ test("focus starts without a duration dialog and long sessions keep their hours"
   assert.match(read("renderer", "features", "navigation", "window-controls.js"), /if \(getActiveMode\(\) === "habit"\) switchMode\("focus"\)/);
 });
 
-test("showing the main window always puts the ball away", () => {
-  assert.match(read("src", "main", "platform", "windows.js"), /mainWindow\.on\("show", onMainWindowShown\)/);
-  assert.match(read("main.js"), /onMainWindowShown: \(\) => focusBall\.close\(\)/);
+test("a click that arrives after the ball was put away does nothing", async (t) => {
+  const h = harness(t);
+  await h.ball.show();
+  h.click();
+  h.click();
+  assert.equal(h.opened.length, 1);
+  h.ball.hide();
+  h.click();
+  h.tick(1000);
+  assert.deepEqual([h.opened.length, h.toggled()], [1, 0]);
+  await h.ball.show();
+  h.click();
+  h.tick(300);
+  assert.equal(h.toggled(), 1);
 });
 
 test("always on top uses a floating level on macOS", () => {

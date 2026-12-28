@@ -38,6 +38,8 @@ function attachWindowLoadDiagnostics(window, label) {
  *   isQuitting: () => boolean, translate: (text: string) => string, onMainWindowShown: () => void, onLongTasksOpening: () => void,
  * }} options
  *   isQuitting decides whether closing the main window hides it or really closes it.
+ *   onMainWindowShown runs when the app brings the main window up. The "show" event is no
+ *   substitute: macOS also sends it, late, after a window has left full screen.
  */
 function createWindows({ BrowserWindow, appRoot, appIcon, runWhenAppReady, isQuitting, translate, onMainWindowShown, onLongTasksOpening }) {
   let mainWindow;
@@ -94,7 +96,6 @@ function createWindows({ BrowserWindow, appRoot, appIcon, runWhenAppReady, isQui
       event.preventDefault();
       mainWindow.hide();
     });
-    mainWindow.on("show", onMainWindowShown);
     let resizeTimer = null;
     mainWindow.on("resize", () => {
       // Guard: don't react when resize is triggered by autoMinimize
@@ -132,6 +133,7 @@ function createWindows({ BrowserWindow, appRoot, appIcon, runWhenAppReady, isQui
       if (mainWindow.isMinimized()) mainWindow.restore();
       const wasAlwaysOnTop = mainWindow.isAlwaysOnTop();
       mainWindow.show();
+      onMainWindowShown();
       if (process.platform === "win32") {
         mainWindow.setAlwaysOnTop(true, "screen-saver");
         setTimeout(() => {
@@ -155,6 +157,7 @@ function createWindows({ BrowserWindow, appRoot, appIcon, runWhenAppReady, isQui
   function openSettings(section) {
     ensureMainWindow();
     mainWindow.show();
+    onMainWindowShown();
     mainWindow.focus();
     mainWindow.webContents.send("app:open-settings", section);
   }

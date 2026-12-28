@@ -71,6 +71,7 @@ function createFocusBall({
   platform = process.platform,
 }) {
   let window = null;
+  let shown = false;
   let center = null;
   let state = { ...core.EMPTY_STATE };
   let expanded = false;
@@ -232,6 +233,7 @@ function createFocusBall({
     place(core.clampCenter(start, areaFor(start)));
     send();
     window.showInactive();
+    shown = true;
     stopPolling();
     hoverTimer = setInterval(pollHover, HOVER_POLL_MS);
     if (platform === "win32") raiseTimer = setInterval(raise, RAISE_MS);
@@ -240,8 +242,9 @@ function createFocusBall({
 
   function hide() {
     stopPolling();
+    shown = false;
     expanded = false;
-    if (alive() && window.isVisible()) window.hide();
+    if (alive()) window.hide();
   }
 
   function update(nextState) {
@@ -251,7 +254,8 @@ function createFocusBall({
     send();
   }
 
-  ipcMain.on("ball:press", (event) => { if (fromBall(event)) press(); });
+  // A press can still arrive after the ball was put away, for example the third of three quick clicks.
+  ipcMain.on("ball:press", (event) => { if (fromBall(event) && shown) press(); });
   ipcMain.on("ball:release", (event) => { if (fromBall(event) && drag) release(); });
   ipcMain.on("ball:cancel", (event) => { if (fromBall(event)) cancel(); });
   screen.on("display-removed", keepVisible);
@@ -261,7 +265,6 @@ function createFocusBall({
     show,
     hide,
     update,
-    isVisible: () => alive() && window.isVisible(),
   };
 }
 

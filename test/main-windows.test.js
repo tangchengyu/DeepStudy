@@ -210,3 +210,57 @@ test("a full-screen window leaves full screen before the focus ball replaces it"
   assert.equal(await opening, true);
   assert.equal(h.main().visible, false);
 });
+
+test("a late show event after leaving full screen does not put the focus ball away", async (t) => {
+  const h = await startMainProcess(t);
+  const state = { time: "25:00", tone: "plain" };
+  await h.invoke("ball:open", state);
+  const ball = h.windows.at(-1);
+  for (let round = 0; round < 2; round += 1) {
+    h.app.emit("activate");
+    await h.settle();
+    assert.deepEqual([h.main().visible, ball.visible], [true, false]);
+    h.main().fullScreen = true;
+    const opening = h.invoke("ball:open", state);
+    await h.settle();
+    h.main().emit("leave-full-screen");
+    assert.equal(await opening, true);
+    h.take();
+    h.main().emit("show");
+    assert.deepEqual([h.main().visible, ball.visible], [false, true]);
+    assert.deepEqual(h.take("send"), [], "the page still counts the ball as open");
+  }
+});
+
+test("every way back to the main window puts the focus ball away", async (t) => {
+  const h = await startMainProcess(t);
+  const state = { time: "25:00", tone: "plain" };
+  const ways = {
+    dock: () => h.app.emit("activate"),
+    "second start": () => h.app.emit("second-instance"),
+    tray: () => h.trays[0].emit("click"),
+    settings: () => h.invoke("app:open-settings", "api"),
+  };
+  for (const [name, comeBack] of Object.entries(ways)) {
+    await h.invoke("ball:open", state);
+    const ball = h.windows.at(-1);
+    // The system may not have caught up with the new window yet.
+    ball.isVisible = () => false;
+    assert.equal(h.main().visible, false, name);
+    await comeBack();
+    await h.settle();
+    assert.deepEqual([h.main().visible, ball.visible], [true, false], name);
+  }
+});
+
+test("asking for the main window while it leaves full screen keeps it", async (t) => {
+  const h = await startMainProcess(t);
+  h.main().fullScreen = true;
+  const opening = h.invoke("ball:open", { time: "25:00", tone: "plain" });
+  await h.settle();
+  h.app.emit("activate");
+  await h.settle();
+  h.main().emit("leave-full-screen");
+  assert.equal(await opening, false);
+  assert.equal(h.main().visible, true);
+});

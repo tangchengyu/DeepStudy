@@ -25,6 +25,8 @@ function leaveFullScreen(window) {
  */
 function createFocusBallController({ BrowserWindow, screen, ipcMain, positions, windows }) {
   let focusBall;
+  // Which of the two should be on screen. Asking the windows is unreliable while they change.
+  let ballWanted = false;
 
   // Created on first use, because that also registers the ball's own channels.
   function getFocusBall() {
@@ -43,25 +45,33 @@ function createFocusBallController({ BrowserWindow, screen, ipcMain, positions, 
 
   /**
    * Shows the ball and hides the main window.
-   * @returns {Promise<boolean>} false when there is no main window or the ball could not appear
+   * @returns {Promise<boolean>} false when there is no main window, the ball could not appear,
+   *   or the main window was asked for in the meantime
    */
   async function open(state) {
     const mainWindow = windows.getMainWindow();
     if (!mainWindow || mainWindow.isDestroyed()) return false;
+    ballWanted = true;
     await leaveFullScreen(mainWindow);
-    if (mainWindow.isDestroyed()) return false;
+    if (mainWindow.isDestroyed() || !ballWanted) return false;
     const ball = getFocusBall();
     ball.update(state);
-    if (!await ball.show()) return false;
+    const shown = await ball.show();
+    if (!shown || !ballWanted) {
+      ballWanted = false;
+      ball.hide();
+      return false;
+    }
     mainWindow.hide();
     windows.sendToMainWindow("ball:active-changed", true);
     return true;
   }
 
-  /** Hides the ball, for example because the main window is back. */
+  /** Hides the ball because the main window is back. */
   function close() {
-    if (!focusBall?.isVisible()) return;
-    focusBall.hide();
+    if (!ballWanted) return;
+    ballWanted = false;
+    focusBall?.hide();
     windows.sendToMainWindow("ball:active-changed", false);
   }
 
