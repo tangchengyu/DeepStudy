@@ -6,12 +6,15 @@ function registerWindowIpc({ ipcMain, windows, focusBall }) {
   ipcMain.handle("window:auto-restore", (event) => windows.leaveCardView(event.sender));
   ipcMain.handle("window:open-timer", (_event, mode) => windows.openTimerWindow(mode));
 
-  // Only the main window may show or feed the ball.
+  // Only the main window may show, feed or replace the ball.
   ipcMain.handle("ball:open", (event, state) =>
     event.sender === windows.getMainWindow()?.webContents ? focusBall.open(state) : false,
   );
   ipcMain.on("ball:update", (event, state) => {
     if (event.sender === windows.getMainWindow()?.webContents) focusBall.update(state);
+  });
+  ipcMain.on("ball:close", (event) => {
+    if (event.sender === windows.getMainWindow()?.webContents) windows.showMainWindow();
   });
 }
 

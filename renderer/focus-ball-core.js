@@ -13,7 +13,7 @@
   const WINDOW_WIDTH = ORB_SIZE + (PILL_WIDTH + PADDING) * 2;
   const WINDOW_HEIGHT = ORB_SIZE + PADDING * 2;
   const DRAG_THRESHOLD = 4;
-  const TONES = ["core", "maintenance", "box", "wim", "rest"];
+  const TONES = ["plain", "core", "maintenance", "box", "wim", "rest"];
   const EMPTY_STATE = {
     time: "00:00",
     tone: "core",
@@ -86,16 +86,23 @@
       .find((task) => !task.done)?.text || "";
   }
 
-  // Decides which timer the orb follows. Focus wins while it is counting; otherwise
-  // a running rest timer or breathing exercise; otherwise the visible mode.
-  function describeBall({ activeMode, focus, rest, breathing, music, alert, task }) {
+  // Decides which timer the orb follows: "focus", "rest" or "breathing". Focus, or the plain
+  // timer in its place, wins while it is counting; otherwise a running rest timer or
+  // breathing exercise; otherwise the visible mode.
+  function ballSource({ activeMode, focus, rest, breathing }) {
     const resting = focus.running
       ? rest.running && activeMode === "rest"
       : rest.running || Boolean(breathing) || activeMode === "rest";
+    if (!resting) return "focus";
+    return breathing && !rest.running ? "breathing" : "rest";
+  }
+
+  function describeBall({ activeMode, focus, rest, breathing, music, alert, task }) {
+    const shown = ballSource({ activeMode, focus, rest, breathing });
     const common = { music: Boolean(music), task: String(task || ""), alert: Boolean(alert) };
     if (alert) return { ...common, time: formatBallTime(0), tone: alert, level: 0, paused: false };
-    if (resting) {
-      const source = breathing && !rest.running ? breathing : rest;
+    if (shown !== "focus") {
+      const source = shown === "breathing" ? breathing : rest;
       return {
         ...common,
         time: formatBallTime(source.remainingMs),
@@ -105,10 +112,11 @@
       };
     }
     const stopwatch = focus.kind === "stopwatch";
+    const focusTone = focus.workType === "maintenance" ? "maintenance" : "core";
     return {
       ...common,
       time: formatBallTime(stopwatch ? focus.elapsedMs : focus.remainingMs),
-      tone: focus.workType === "maintenance" ? "maintenance" : "core",
+      tone: focus.plain ? "plain" : focusTone,
       level: stopwatch ? null : ratio(focus.remainingMs, focus.totalMs),
       paused: !focus.running && focus.started,
     };
@@ -148,6 +156,7 @@
     isDrag,
     formatBallTime,
     firstOpenTask,
+    ballSource,
     describeBall,
     normalizeState,
   };

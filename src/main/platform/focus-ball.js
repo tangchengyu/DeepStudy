@@ -1,5 +1,21 @@
 const { createFocusBall } = require("../../../renderer/focus-ball-window");
 
+// Only a guard: "leave-full-screen" normally arrives when the animation ends.
+const LEAVE_FULL_SCREEN_MS = 3000;
+
+// Hiding a full-screen window on macOS leaves its Space behind as an empty black screen.
+function leaveFullScreen(window) {
+  if (!window.isFullScreen()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, LEAVE_FULL_SCREEN_MS);
+    window.once("leave-full-screen", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    window.setFullScreen(false);
+  });
+}
+
 /**
  * Swaps the main window for the floating focus ball and back.
  * @param {{
@@ -19,6 +35,7 @@ function createFocusBallController({ BrowserWindow, screen, ipcMain, positions, 
       readPosition: positions.read,
       writePosition: positions.write,
       onOpenCard: windows.showMainWindow,
+      onToggle: () => windows.sendToMainWindow("ball:clicked"),
       onAcknowledge: () => windows.sendToMainWindow("ball:acknowledged"),
     });
     return focusBall;
@@ -31,6 +48,8 @@ function createFocusBallController({ BrowserWindow, screen, ipcMain, positions, 
   async function open(state) {
     const mainWindow = windows.getMainWindow();
     if (!mainWindow || mainWindow.isDestroyed()) return false;
+    await leaveFullScreen(mainWindow);
+    if (mainWindow.isDestroyed()) return false;
     const ball = getFocusBall();
     ball.update(state);
     if (!await ball.show()) return false;

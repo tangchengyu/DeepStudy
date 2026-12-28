@@ -112,6 +112,14 @@ sequenceDiagram
   `long-tasks.js` 的全局 `render` 和 `saveDetailEdits`。改名前先查这两处。
 - 计时器有两份：主窗口内是 `features/focus/embedded-timers.js`，独立窗口是 `timer.js`。改一份时检查另一份。
 
+## 悬浮球与计时
+
+- 主窗口的页面是唯一的时钟。`focus-ball-mirror.js` 每 200 毫秒把要显示的内容发给悬浮球，悬浮球自己不计时。
+- 主进程的 `focus-ball-window.js` 区分单击、双击和拖动。单击会等 300 毫秒，确认没有第二次点击才生效。
+- 单击作用于球上正在显示的计时，由 `FocusBallCore.ballSource` 判断，和显示用的是同一个函数。
+- 没有专注记录时，单击启动 `plain-timer.js` 的独立计时，悬浮球为白色。它不写专注记录、时间审计和同步，
+  开始专注后自动结束。
+
 ## 界面文字与翻译
 
 | 文字来自 | 写在哪里 | 怎样变成英文 |

@@ -21,7 +21,7 @@
   });
 
   // The main process follows the cursor while the button is held, and decides
-  // on release whether it was a click or a drag.
+  // on release whether it was a click, a double click or a drag.
   // The open capsule is part of the ball, so it can be grabbed too.
   ball.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;

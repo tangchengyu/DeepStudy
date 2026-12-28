@@ -48,6 +48,24 @@ test("ball colour follows work type, breathing exercise and rest", () => {
   assert.equal(describe({ activeMode: "rest", breathing: breathing("wim") }).tone, "wim");
 });
 
+test("a timer without a focus session is white, whatever the work type", () => {
+  assert.equal(describe({ focus: focus({ plain: true }) }).tone, "plain");
+  const view = describe({ focus: focus({ plain: true, started: true, workType: "maintenance", kind: "stopwatch", elapsedMs: 5000 }) });
+  assert.deepEqual([view.tone, view.time, view.paused], ["plain", "00:05", true]);
+  assert.equal(core.normalizeState(view).tone, "plain");
+});
+
+test("the timer that a click acts on is the one the ball shows", () => {
+  const source = (overrides) => core.ballSource({ activeMode: "focus", focus: focus(), rest: rest(), breathing: null, ...overrides });
+  const breathing = { kind: "box", remainingMs: 60000, totalMs: 120000 };
+  assert.equal(source(), "focus");
+  assert.equal(source({ activeMode: "habit" }), "focus");
+  assert.equal(source({ activeMode: "rest" }), "rest");
+  assert.equal(source({ breathing }), "breathing");
+  assert.equal(source({ breathing, rest: rest({ running: true }) }), "rest");
+  assert.equal(source({ activeMode: "rest", focus: focus({ running: true }) }), "focus");
+});
+
 test("stopwatch counts up without a level; both other choices count down", () => {
   const stopwatch = describe({ focus: focus({ running: true, started: true, kind: "stopwatch", elapsedMs: 65000 }) });
   assert.equal(stopwatch.time, "01:05");
@@ -116,9 +134,10 @@ test("the ball window pins above full-screen apps without hiding the Dock icon",
 });
 
 function harness(t, { position = { x: 700, y: 400 }, platform = "darwin" } = {}) {
-  t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"] });
   const cursor = { x: 0, y: 0 };
   const opened = [];
+  let toggled = 0;
   const saved = [];
   let acknowledged = 0;
   let instance;
@@ -155,6 +174,7 @@ function harness(t, { position = { x: 700, y: 400 }, platform = "darwin" } = {})
     readPosition: () => position,
     writePosition: (value) => saved.push(value),
     onOpenCard: () => opened.push(true),
+    onToggle: () => { toggled += 1; },
     onAcknowledge: () => { acknowledged += 1; },
     platform,
   });
@@ -162,6 +182,8 @@ function harness(t, { position = { x: 700, y: 400 }, platform = "darwin" } = {})
     ball, saved, opened,
     window: () => instance,
     acknowledged: () => acknowledged,
+    toggled: () => toggled,
+    click() { this.emit("ball:press"); this.emit("ball:release"); },
     move: (x, y) => { Object.assign(cursor, { x, y }); t.mock.timers.tick(60); },
     tick: (ms) => t.mock.timers.tick(ms),
     emit: (channel, sender = instance.webContents) => ipcMain.emit(channel, { sender }),
@@ -182,23 +204,87 @@ test("hover expands the ball, leaving collapses it, and empty margins stay click
   assert.equal(h.window().views.at(-1).expanded, false);
 });
 
-test("press and release without moving opens the card; moving drags and remembers the place", async (t) => {
+test("press and release without moving toggles the timer; moving drags and remembers the place", async (t) => {
   const h = harness(t);
   await h.ball.show();
   h.move(700, 400);
   h.emit("ball:press");
   h.move(702, 401);
   h.emit("ball:release");
-  assert.equal(h.opened.length, 1);
+  assert.equal(h.toggled(), 0, "a second click may still follow");
+  h.tick(300);
+  assert.equal(h.toggled(), 1);
+  assert.equal(h.opened.length, 0);
   assert.equal(h.saved.length, 0);
 
   h.move(700, 400);
   h.emit("ball:press");
   h.move(600, 500);
   h.emit("ball:release");
-  assert.equal(h.opened.length, 1);
+  h.tick(1000);
+  assert.equal(h.toggled(), 1);
+  assert.equal(h.opened.length, 0);
   assert.deepEqual(h.saved, [{ x: 600, y: 500 }]);
   assert.deepEqual(h.window().bounds, core.windowBounds({ x: 600, y: 500 }));
+});
+
+test("a double click opens the card and leaves the timer alone", async (t) => {
+  const h = harness(t);
+  await h.ball.show();
+  h.move(700, 400);
+  h.click();
+  h.tick(200);
+  h.click();
+  h.tick(1000);
+  assert.deepEqual([h.opened.length, h.toggled()], [1, 0]);
+
+  h.click();
+  h.tick(400);
+  h.click();
+  h.tick(400);
+  assert.deepEqual([h.opened.length, h.toggled()], [1, 2], "two slow clicks are two single clicks");
+});
+
+test("a click followed at once by a drag still counts as a click", async (t) => {
+  const h = harness(t);
+  await h.ball.show();
+  h.move(700, 400);
+  h.click();
+  h.emit("ball:press");
+  h.move(600, 500);
+  h.emit("ball:release");
+  h.tick(1000);
+  assert.deepEqual([h.opened.length, h.toggled(), h.saved.length], [0, 1, 1]);
+
+  h.click();
+  h.emit("ball:press");
+  h.emit("ball:cancel");
+  h.tick(1000);
+  assert.deepEqual([h.opened.length, h.toggled()], [0, 2]);
+});
+
+test("a click does nothing once the ball is hidden", async (t) => {
+  const h = harness(t);
+  await h.ball.show();
+  h.move(700, 400);
+  h.click();
+  h.ball.hide();
+  h.tick(1000);
+  assert.equal(h.toggled(), 0);
+});
+
+test("the click that reaches for a flashing ball only stops the flashing", async (t) => {
+  const h = harness(t);
+  await h.ball.show();
+  h.ball.update({ time: "00:00", tone: "plain", alert: true });
+  h.move(700, 400);
+  h.ball.update({ time: "25:00", tone: "plain", alert: false });
+  h.click();
+  h.tick(1000);
+  assert.deepEqual([h.acknowledged(), h.toggled()], [1, 0]);
+  h.click();
+  h.tick(300);
+  assert.equal(h.toggled(), 1);
 });
 
 test("on Windows the ball keeps coming back above the taskbar while it is shown", async (t) => {
@@ -242,7 +328,8 @@ test("the ball ignores presses that come from another page", async (t) => {
   await h.ball.show();
   h.emit("ball:press", {});
   h.emit("ball:release", {});
-  assert.equal(h.opened.length, 0);
+  h.tick(1000);
+  assert.deepEqual([h.opened.length, h.toggled()], [0, 0]);
 });
 
 test("a position saved on a display that is gone comes back into view", async (t) => {
@@ -281,7 +368,7 @@ test("always on top uses a floating level on macOS", () => {
 
 test("new card view copy exists in both languages", () => {
   const i18n = read("renderer", "i18n.js");
-  for (const key of ["editFocusDuration", "openFocusBall", "stopwatchKindTip", "countdownKindTip", "timerKindLocked"]) {
+  for (const key of ["editFocusDuration", "openFocusBall", "openFocusBallTip", "plainTimerNote", "resumeTimer", "stopwatchKindTip", "countdownKindTip", "timerKindLocked"]) {
     assert.equal(i18n.match(new RegExp(`\\b${key}:`, "g"))?.length, 2, key);
   }
 });

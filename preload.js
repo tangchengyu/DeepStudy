@@ -7,10 +7,16 @@ const electronAPI = {
   autoRestore: () => ipcRenderer.invoke("window:auto-restore"),
   openFocusBall: (state) => ipcRenderer.invoke("ball:open", state),
   updateFocusBall: (state) => ipcRenderer.send("ball:update", state),
+  closeFocusBall: () => ipcRenderer.send("ball:close"),
   onFocusBallActiveChanged: (callback) => {
     const listener = (_event, active) => callback(active);
     ipcRenderer.on("ball:active-changed", listener);
     return () => ipcRenderer.removeListener("ball:active-changed", listener);
+  },
+  onFocusBallClicked: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on("ball:clicked", listener);
+    return () => ipcRenderer.removeListener("ball:clicked", listener);
   },
   onFocusBallAcknowledged: (callback) => {
     const listener = () => callback();

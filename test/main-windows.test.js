@@ -171,8 +171,13 @@ test("the focus ball replaces the main window and goes away when it returns", as
   assert.equal(views(), 0, "only the main window may update the ball");
   h.electron.ipcMain.emit("ball:update", { sender: h.main().webContents }, { ...state, time: "24:00" });
   assert.equal(views(), 1);
-  h.electron.ipcMain.emit("ball:press", { sender: ball.webContents });
-  h.electron.ipcMain.emit("ball:release", { sender: ball.webContents });
+  const click = () => ["ball:press", "ball:release"].forEach((channel) => h.electron.ipcMain.emit(channel, { sender: ball.webContents }));
+  click();
+  t.mock.timers.tick(300);
+  assert.equal(h.main().visible, false, "a single click stays with the ball");
+  assert.deepEqual(h.take("send").filter(([, label]) => label === h.main().label).map(([, , channel]) => channel), ["ball:clicked"]);
+  click();
+  click();
   await h.settle();
   assert.equal(h.main().visible, true);
   assert.equal(ball.visible, false);
@@ -184,6 +189,24 @@ test("the focus ball replaces the main window and goes away when it returns", as
   h.electron.ipcMain.emit("ball:release", { sender: ball.webContents });
   assert.deepEqual(h.readJson("focus-ball.json"), { x: 360, y: 250 }, "a dragged ball remembers its place");
   assert.equal(h.main().visible, false, "dragging does not open the main window");
+  h.electron.ipcMain.emit("ball:close", { sender: ball.webContents });
+  await h.settle();
+  assert.equal(h.main().visible, false, "only the main window may put the ball away");
+  h.electron.ipcMain.emit("ball:close", { sender: h.main().webContents });
+  await h.settle();
+  assert.deepEqual([h.main().visible, ball.visible], [true, false]);
   h.main().destroy();
   assert.equal(await h.invokeFrom(ball, "ball:open", state), false);
+});
+
+test("a full-screen window leaves full screen before the focus ball replaces it", async (t) => {
+  const h = await startMainProcess(t);
+  h.main().fullScreen = true;
+  h.take();
+  const opening = h.invoke("ball:open", { time: "25:00", tone: "plain" });
+  await h.settle();
+  assert.deepEqual([h.main().fullScreen, h.main().visible], [false, true]);
+  h.main().emit("leave-full-screen");
+  assert.equal(await opening, true);
+  assert.equal(h.main().visible, false);
 });

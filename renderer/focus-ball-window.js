@@ -5,6 +5,10 @@ const HOVER_POLL_MS = 60;
 const DRAG_POLL_MS = 12;
 const COLLAPSE_DELAY_MS = 180;
 const RAISE_MS = 1000;
+// How long a click waits for a second one, from releasing the button to pressing it again.
+const DOUBLE_CLICK_MS = 300;
+// Reaching for a flashing ball stops the flashing, so the click that follows is not meant for a timer.
+const DISMISS_MS = 1000;
 
 function ballWindowOptions(platform) {
   return {
@@ -62,6 +66,7 @@ function createFocusBall({
   readPosition,
   writePosition,
   onOpenCard,
+  onToggle,
   onAcknowledge,
   platform = process.platform,
 }) {
@@ -74,6 +79,9 @@ function createFocusBall({
   let hoverTimer = null;
   let raiseTimer = null;
   let drag = null;
+  // A click that may still become a double click.
+  let pendingClick = null;
+  let acknowledgedAt = -Infinity;
 
   const alive = () => Boolean(window) && !window.isDestroyed();
   const fromBall = (event) => alive() && event.sender === window.webContents;
@@ -107,7 +115,10 @@ function createFocusBall({
     if (over) {
       leftAt = 0;
       setExpanded(true);
-      if (state.alert) onAcknowledge();
+      if (state.alert) {
+        acknowledgedAt = Date.now();
+        onAcknowledge();
+      }
       return;
     }
     if (!expanded) return;
@@ -135,9 +146,15 @@ function createFocusBall({
     if (alive()) window.moveTop();
   }
 
-  function startDrag() {
+  function press() {
     stopDrag();
-    drag = { cursor: screen.getCursorScreenPoint(), center: { ...center }, moved: false, timer: null };
+    const firstClick = pendingClick;
+    if (firstClick) clearTimeout(firstClick.timer);
+    pendingClick = null;
+    drag = {
+      cursor: screen.getCursorScreenPoint(), center: { ...center }, moved: false, timer: null,
+      firstClick, dismisses: Date.now() - acknowledgedAt < DISMISS_MS,
+    };
     drag.timer = setInterval(moveDrag, DRAG_POLL_MS);
   }
 
@@ -149,6 +166,30 @@ function createFocusBall({
     drag = null;
     if (moved) writePosition(center);
     return moved;
+  }
+
+  function release() {
+    const { firstClick, dismisses } = drag;
+    const moved = stopDrag();
+    if (firstClick && !moved) return onOpenCard();
+    if (firstClick) singleClick(firstClick);
+    if (moved) return;
+    const click = { dismisses };
+    click.timer = setTimeout(() => {
+      pendingClick = null;
+      singleClick(click);
+    }, DOUBLE_CLICK_MS);
+    pendingClick = click;
+  }
+
+  function cancel() {
+    const firstClick = drag?.firstClick;
+    stopDrag();
+    if (firstClick) singleClick(firstClick);
+  }
+
+  function singleClick(click) {
+    if (!click.dismisses) onToggle();
   }
 
   function keepVisible() {
@@ -177,6 +218,8 @@ function createFocusBall({
     raiseTimer = null;
     if (drag) clearInterval(drag.timer);
     drag = null;
+    if (pendingClick) clearTimeout(pendingClick.timer);
+    pendingClick = null;
   }
 
   async function show() {
@@ -208,12 +251,9 @@ function createFocusBall({
     send();
   }
 
-  ipcMain.on("ball:press", (event) => { if (fromBall(event)) startDrag(); });
-  ipcMain.on("ball:release", (event) => {
-    if (!fromBall(event) || !drag) return;
-    if (!stopDrag()) onOpenCard();
-  });
-  ipcMain.on("ball:cancel", (event) => { if (fromBall(event)) stopDrag(); });
+  ipcMain.on("ball:press", (event) => { if (fromBall(event)) press(); });
+  ipcMain.on("ball:release", (event) => { if (fromBall(event) && drag) release(); });
+  ipcMain.on("ball:cancel", (event) => { if (fromBall(event)) cancel(); });
   screen.on("display-removed", keepVisible);
   screen.on("display-metrics-changed", keepVisible);
 

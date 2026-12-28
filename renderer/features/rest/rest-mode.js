@@ -9,7 +9,8 @@
  * @param {(mode: "focus"|"rest"|"habit") => void} deps.switchMode
  * @param {{ stop(): void }} deps.Breathing
  * @param {{ alert(tone: string): void }} deps.FocusBall
- * @returns {object} pauseForSync(), adoptRemoteTimer(remote), refreshFromClock(), render() and snapshot(), as in createFocusMode().
+ * @returns {object} pauseForSync(), adoptRemoteTimer(remote), refreshFromClock(), render(), snapshot() and toggle(), as in createFocusMode().
+ *   Toggling a rest that is over returns to focus.
  */
 function createRestMode({ TimeAudit, FocusTracker, TimerFeedback, switchMode, Breathing, FocusBall }) {
   let total = 15 * 60000,
@@ -107,6 +108,16 @@ function createRestMode({ TimeAudit, FocusTracker, TimerFeedback, switchMode, Br
     FocusTracker.log("rest-paused");
     render();
   }
+  async function toggle() {
+    if (startPending) return true;
+    if (running) pause();
+    else if (remaining <= 0) returnToFocus();
+    else {
+      await start();
+      return running;
+    }
+    return true;
+  }
   function reset() {
     if (running) pause();
     completedSegments = [];
@@ -197,5 +208,5 @@ function createRestMode({ TimeAudit, FocusTracker, TimerFeedback, switchMode, Br
       totalMs: total,
     };
   }
-  return { pauseForSync, adoptRemoteTimer, refreshFromClock, render, snapshot };
+  return { toggle, pauseForSync, adoptRemoteTimer, refreshFromClock, render, snapshot };
 }

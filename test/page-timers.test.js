@@ -347,11 +347,12 @@ test("the floating ball follows the timers and stops flashing once acknowledged"
   const today = "2026-09-20";
   const page = await openTimers({ storage: { "mytimer.dailyPlan.v1": { date: today, tasks: [{ id: "a", text: "写报告", done: false, order: 0 }] } } });
   const ball = () => page.callsTo("updateFocusBall").at(-1)[0];
-  assert.equal(page.$("#ball-open").disabled, true);
   await page.emit("onMinimizedChanged", true);
   assert.equal(page.$("#ball-open").disabled, false);
-  await page.click("#ball-open");
-  assert.equal(page.callsTo("openFocusBall")[0][0].time, "25:00");
+  await page.fire("#ball-open", "click", { detail: 1 });
+  assert.equal(page.callsTo("openFocusBall").length, 0, "one click is not enough");
+  await page.fire("#ball-open", "dblclick", { detail: 2 });
+  assert.deepEqual([page.callsTo("openFocusBall")[0][0].time, page.callsTo("openFocusBall")[0][0].tone], ["25:00", "plain"]);
   assert.deepEqual(page.callsTo("updateFocusBall"), []);
 
   await page.emit("onFocusBallActiveChanged", true);
@@ -368,6 +369,130 @@ test("the floating ball follows the timers and stops flashing once acknowledged"
   const sent = page.callsTo("updateFocusBall").length;
   await page.advance(5000);
   assert.equal(page.callsTo("updateFocusBall").length, sent);
+});
+
+test("the logo opens the ball from the full view too, and from the keyboard", async () => {
+  const page = await openTimers();
+  assert.equal(page.$("#ball-open").disabled, false);
+  assert.equal(page.$("#ball-open").title, "双击收起为悬浮球");
+  await page.fire("#ball-open", "dblclick", { detail: 2 });
+  await page.fire("#ball-open", "click", { detail: 0 });
+  assert.equal(page.callsTo("openFocusBall").length, 2);
+});
+
+test("without a focus session a click on the ball runs a white timer that records nothing", async () => {
+  const page = await openTimers();
+  let claimed = 0;
+  page.window.DeepStudyTimerLease = { claim: async () => { claimed += 1; return true; } };
+  const ball = () => page.callsTo("updateFocusBall").at(-1)[0];
+  await page.emit("onMinimizedChanged", true);
+  await page.click("#open-stopwatch");
+  await page.emit("onFocusBallActiveChanged", true);
+  assert.deepEqual([ball().time, ball().tone, ball().paused], ["00:00", "plain", false]);
+  await page.emit("onFocusBallClicked");
+  await page.advance(90000);
+  assert.deepEqual([ball().time, ball().tone], ["01:30", "plain"]);
+  await page.emit("onFocusBallClicked");
+  await page.advance(90000);
+  assert.deepEqual([ball().time, ball().paused], ["01:30", true]);
+  await page.emit("onFocusBallClicked");
+  await page.advance(30000);
+  assert.equal(ball().time, "02:00");
+
+  // The main window shows the same timer and can pause, continue and reset it.
+  await page.emit("onFocusBallActiveChanged", false);
+  assert.equal(page.text("#focus-timer"), "02:00");
+  assert.equal(page.$("#plain-timer-note").hidden, false);
+  assert.equal(page.text("#focus-start"), "开始专注");
+  assert.equal(page.$("#open-countdown").disabled, true);
+  await page.click("#focus-pause");
+  await page.advance(MINUTE);
+  assert.deepEqual([page.text("#focus-timer"), page.text("#focus-pause")], ["02:00", "继续"]);
+  await page.click("#focus-pause");
+  await page.advance(MINUTE);
+  assert.deepEqual([page.text("#focus-timer"), page.text("#focus-pause")], ["03:00", "暂停"]);
+  await page.click("#focus-reset");
+  assert.equal(page.text("#focus-timer"), "00:00");
+  assert.equal(page.$("#plain-timer-note").hidden, true);
+  assert.equal(page.$("#open-countdown").disabled, false);
+
+  assert.equal(claimed, 0);
+  assert.deepEqual(page.published(), []);
+  assert.deepEqual(page.states(), []);
+  assert.deepEqual(page.audit(), []);
+  assert.equal(page.stored(SESSIONS), null);
+});
+
+test("a plain countdown ends with the alarm and returns to its start, without rest", async () => {
+  const page = await openTimers();
+  const ball = () => page.callsTo("updateFocusBall").at(-1)[0];
+  await editClock(page, "#focus-timer", ["0", "2", "0"]);
+  await page.emit("onFocusBallActiveChanged", true);
+  await page.emit("onFocusBallClicked");
+  await page.advance(MINUTE);
+  assert.deepEqual([ball().time, ball().tone, ball().level], ["01:00", "plain", 0.5]);
+  assert.equal(page.audio.length, 0);
+  await page.advance(MINUTE);
+  assert.deepEqual([ball().time, ball().tone, ball().alert], ["00:00", "plain", true]);
+  assert.ok(page.audio.length > 0);
+  await page.emit("onFocusBallAcknowledged");
+  await page.advance(2000);
+  assert.deepEqual([ball().time, ball().tone, ball().alert], ["02:00", "plain", false]);
+  assert.equal(page.mode(), "focus");
+  assert.deepEqual(page.states(), []);
+  assert.equal(page.stored(SESSIONS), null);
+});
+
+test("starting focus ends the plain timer, and then a click pauses and continues the session", async () => {
+  const page = await openTimers();
+  const ball = () => page.callsTo("updateFocusBall").at(-1)[0];
+  await page.emit("onFocusBallActiveChanged", true);
+  await page.emit("onFocusBallClicked");
+  await page.advance(5 * MINUTE);
+  await page.click("#focus-start");
+  assert.equal(page.text("#focus-timer"), "25:00");
+  assert.equal(page.$("#plain-timer-note").hidden, true);
+  await page.advance(MINUTE);
+  assert.deepEqual([ball().time, ball().tone], ["24:00", "core"]);
+  await page.emit("onFocusBallClicked");
+  await page.advance(MINUTE);
+  assert.deepEqual([ball().time, ball().tone, ball().paused], ["24:00", "core", true]);
+  await page.emit("onFocusBallClicked");
+  await page.advance(MINUTE);
+  assert.deepEqual([ball().time, ball().paused], ["23:00", false]);
+  assert.deepEqual(page.states(), ["focus-started", "focus-paused", "focus-started"]);
+  await page.click("#focus-reset");
+  assert.equal(page.stored(SESSIONS)[0].focusedMs, 2 * MINUTE);
+});
+
+test("on the rest page a click runs the rest timer, and a finished rest returns to focus", async () => {
+  const page = await openTimers();
+  const ball = () => page.callsTo("updateFocusBall").at(-1)[0];
+  await page.click('.mode-tab[data-mode="rest"]');
+  await page.emit("onFocusBallActiveChanged", true);
+  await page.emit("onFocusBallClicked");
+  await page.advance(MINUTE);
+  assert.deepEqual([ball().time, ball().tone], ["14:00", "rest"]);
+  await page.emit("onFocusBallClicked");
+  await page.advance(MINUTE);
+  assert.deepEqual([ball().time, ball().paused], ["14:00", true]);
+  await page.emit("onFocusBallClicked");
+  await page.advance(14 * MINUTE);
+  await page.emit("onFocusBallAcknowledged");
+  await page.emit("onFocusBallClicked");
+  assert.equal(page.mode(), "focus");
+  assert.deepEqual([ball().time, ball().tone], ["25:00", "plain"]);
+});
+
+test("a click that cannot continue the session opens the main window, which says why", async () => {
+  const page = await openTimers();
+  await page.click("#focus-start");
+  await page.click("#focus-pause");
+  page.window.DeepStudyTimerLease = { claim: async () => false };
+  await page.emit("onFocusBallActiveChanged", true);
+  await page.emit("onFocusBallClicked");
+  assert.equal(page.callsTo("closeFocusBall").length, 1);
+  assert.equal(page.$("#timer-sync-status").className, "timer-sync-status error");
 });
 
 test("a breathing exercise follows its audio and stops with rest", async () => {

@@ -31,6 +31,7 @@ function createElectron({ log, ready, userAppData, downloads, version, encryptio
       this.visible = options.show !== false;
       this.top = Boolean(options.alwaysOnTop);
       this.maximized = false;
+      this.fullScreen = false;
       this.minimized = false;
       this.destroyed = false;
       this.webContents = new EventEmitter();
@@ -58,6 +59,9 @@ function createElectron({ log, ready, userAppData, downloads, version, encryptio
     isAlwaysOnTop() { return this.top; }
     isVisible() { return this.visible; }
     isMaximized() { return this.maximized; }
+    isFullScreen() { return this.fullScreen; }
+    // The system reports the end of the animation later; a test emits "leave-full-screen" itself.
+    setFullScreen(value) { this.note("setFullScreen", value); this.fullScreen = value; }
     isMinimized() { return this.minimized; }
     isDestroyed() { return this.destroyed; }
     setIgnoreMouseEvents() {}

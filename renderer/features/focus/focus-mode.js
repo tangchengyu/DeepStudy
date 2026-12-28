@@ -11,7 +11,8 @@
  * @returns {object} pauseForModal() / resumeAfterModal() around the distraction window; pauseForSync() before
  *   synced data is applied; adoptRemoteTimer(remote) to continue another device's timer; checkpoint() to store
  *   the time so far; refreshFromClock() after sleep; toggleKind(kind), refreshView() and snapshot() for the
- *   card view and the floating ball.
+ *   card view and the floating ball; toggle() for a click on the ball, false when the timer could not start.
+ *   snapshot().plain is true while there is no focus session: then the ball runs the plain timer.
  */
 function createFocusMode({ TimeAudit, FocusTracker, TimerFeedback, switchMode, FocusBall }) {
   let selectedMs = 25 * 60000,
@@ -35,15 +36,29 @@ function createFocusMode({ TimeAudit, FocusTracker, TimerFeedback, switchMode, F
   const startGate = window.DeepStudyTimerSync.createSingleFlightGate();
   const display = $("#focus-timer");
   const kindButtons = { stopwatch: $("#open-stopwatch"), countdown: $("#open-countdown") };
+  // Shown in place of the focus time while there is no session, and gone once one starts.
+  const plainTimer = createPlainTimer({
+    onChange: render,
+    onEnd: () => {
+      alarm();
+      FocusBall.alert("plain");
+      refreshView();
+    },
+  });
   const isStopwatch = () => timerKind === "stopwatch";
+  const isTiming = () => Boolean(sessionStart) || startPending || plainTimer.isStarted();
   const elapsedMs = () => sessionFocusedMs + (segmentStart ? Date.now() - segmentStart : 0);
   const canEditDuration = () =>
-    !isStopwatch() && !running && !startPending && !sessionStart && remaining === selectedMs;
+    !isStopwatch() && !running && !isTiming() && remaining === selectedMs;
   function type() {
     return $("#work-type-toggle").checked ? "core" : "maintenance";
   }
   function render() {
+    const plain = plainTimer.snapshot();
     display.textContent = formatFlexibleClock(isStopwatch() ? elapsedMs() : remaining);
+    if (plain.started) display.textContent = formatFlexibleClock(isStopwatch() ? plain.elapsedMs : plain.remainingMs);
+    display.classList.toggle("plain", plain.started);
+    $("#plain-timer-note").hidden = !plain.started;
     const editable = canEditDuration();
     display.classList.toggle("editable", editable);
     display.tabIndex = editable ? 0 : -1;
@@ -57,7 +72,8 @@ function createFocusMode({ TimeAudit, FocusTracker, TimerFeedback, switchMode, F
         ? tr("continueFocus")
         : tr("startFocus");
     $("#focus-start").disabled = running || startPending;
-    $("#focus-pause").disabled = !running;
+    $("#focus-pause").disabled = !running && !plain.started;
+    $("#focus-pause").textContent = plain.started && !plain.running ? tr("resumeTimer") : tr("pause");
   }
   function syncKindButtons() {
     const cardView = document.body.classList.contains("is-minimized");
@@ -66,19 +82,19 @@ function createFocusMode({ TimeAudit, FocusTracker, TimerFeedback, switchMode, F
       if (cardView) button.setAttribute("aria-pressed", String(timerKind === kind));
       else button.removeAttribute("aria-pressed");
       // Outside the card view these buttons open the standalone timer windows.
-      button.disabled = cardView && (Boolean(sessionStart) || startPending);
+      button.disabled = cardView && isTiming();
       button.title = !cardView ? "" : button.disabled ? tr("timerKindLocked") : tr(`${kind}KindTip`);
     });
   }
   function toggleKind(kind) {
-    if (sessionStart || startPending) return;
+    if (isTiming()) return;
     timerKind = timerKind === kind ? "" : kind;
     render();
   }
   // The full view has no way to show or change the choice, so it only outlives the
-  // card view while a session that depends on it is still in progress.
+  // card view while a timer that depends on it is still in progress.
   function refreshView() {
-    if (!document.body.classList.contains("is-minimized") && !sessionStart && !startPending) timerKind = "";
+    if (!document.body.classList.contains("is-minimized") && !isTiming()) timerKind = "";
     render();
   }
   function recordSegment() {
@@ -118,6 +134,7 @@ function createFocusMode({ TimeAudit, FocusTracker, TimerFeedback, switchMode, F
           accumulatedMs: Math.max(0, Math.round(sessionFocusedMs)), workType: type(),
         });
         if (!granted) { TimerFeedback.blocked(); return; }
+        plainTimer.reset();
         running = true;
         target = Date.now() + remaining;
         segmentStart = Date.now();
@@ -143,6 +160,19 @@ function createFocusMode({ TimeAudit, FocusTracker, TimerFeedback, switchMode, F
   async function start() {
     if (running || remaining <= 0) return;
     await beginFocus();
+  }
+  function togglePlainTimer() {
+    plainTimer.toggle({ kind: timerKind, totalMs: selectedMs });
+  }
+  async function toggle() {
+    if (startPending || finishing) return true;
+    if (running) pause();
+    else if (!sessionStart) togglePlainTimer();
+    else {
+      await beginFocus();
+      return running;
+    }
+    return true;
   }
   function pause(reason = "manual") {
     if (!running) return;
@@ -175,6 +205,11 @@ function createFocusMode({ TimeAudit, FocusTracker, TimerFeedback, switchMode, F
     writeJSON(KEYS.sessions, sessions.slice(-1000));
   }
   function reset() {
+    if (plainTimer.isStarted()) {
+      plainTimer.reset();
+      refreshView();
+      return;
+    }
     if (running) pause("reset");
     // A stopwatch has no target to miss: stopping it is how the session ends.
     if (!finishing) saveSession(isStopwatch());
@@ -237,7 +272,10 @@ function createFocusMode({ TimeAudit, FocusTracker, TimerFeedback, switchMode, F
     maxHours: 4,
   });
   $("#focus-start").addEventListener("click", () => { void start(); });
-  $("#focus-pause").addEventListener("click", () => pause());
+  $("#focus-pause").addEventListener("click", () => {
+    if (plainTimer.isStarted()) togglePlainTimer();
+    else pause();
+  });
   $("#focus-reset").addEventListener("click", reset);
   $("#work-type-toggle").checked =
     readJSON("mytimer.workType.v1", "core") === "core";
@@ -281,6 +319,7 @@ function createFocusMode({ TimeAudit, FocusTracker, TimerFeedback, switchMode, F
     if (running) pause("takeover");
     clearInterval(timer);
     if (isStopwatch()) saveSession(true);
+    plainTimer.reset();
     timerKind = "";
     selectedMs = Math.max(1000, Number(remote.plannedMs) || 25 * 60000);
     const remoteRemaining = remote.status === "running" && remote.targetEndAt != null && Number.isFinite(Number(remote.targetEndAt))
@@ -299,8 +338,10 @@ function createFocusMode({ TimeAudit, FocusTracker, TimerFeedback, switchMode, F
   }
   function refreshFromClock() {
     if (running) tick();
+    plainTimer.refreshFromClock();
   }
   function snapshot() {
+    if (plainTimer.isStarted()) return { ...plainTimer.snapshot(), workType: type(), plain: true };
     return {
       running,
       started: Boolean(sessionStart),
@@ -309,7 +350,8 @@ function createFocusMode({ TimeAudit, FocusTracker, TimerFeedback, switchMode, F
       remainingMs: running ? Math.max(0, target - Date.now()) : remaining,
       totalMs: selectedMs,
       workType: type(),
+      plain: !sessionStart,
     };
   }
-  return { pauseForModal, resumeAfterModal, checkpoint, pauseForSync, adoptRemoteTimer, refreshFromClock, toggleKind, refreshView, snapshot };
+  return { toggle, pauseForModal, resumeAfterModal, checkpoint, pauseForSync, adoptRemoteTimer, refreshFromClock, toggleKind, refreshView, snapshot };
 }

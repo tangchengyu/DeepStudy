@@ -32,6 +32,13 @@ body {
 #ball:active {
   cursor: grabbing;
 }
+/* A timer that does not count as focus */
+#ball[data-tone="plain"] {
+  --edge: #8f9a95;
+  --light: #ffffff;
+  --fill: #f0f3f2;
+  --ink: #30433b;
+}
 #ball[data-tone="maintenance"] {
   --edge: #dd9a1c;
   --light: #fef7e4;
